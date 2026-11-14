@@ -1,0 +1,164 @@
+/**
+ * Anonymous actions: heartbeats (Visitors/Live counters and views), likes, copies, reports.
+ * Each one is a few small inserts; the publisher adds the tallies up once a minute.
+ */
+import type { CopyResponse, HeartbeatResponse, LikeResponse, ReportRequest } from '../contract/schemas'
+import { fail } from '../core/errors'
+import { ipHash, looksLikeBot } from '../core/ip'
+import { RATE_LIMITS } from '../core/limits'
+import { addMs, endOfUtcDay, HOUR, MINUTE, utcDay, utcHour, utcMinute } from '../core/time'
+import {
+  addTally,
+  deleteLike,
+  getSiteStats,
+  insertLike,
+  isKnownVisitor,
+  markLikeCounted,
+  markVisitorCounted,
+  recordCopy,
+  recordViews,
+  registerVisitor,
+  touchPresence,
+} from '../db/sql/engagement'
+import { insertReport } from '../db/sql/moderation'
+import { getPromptStatus } from '../db/sql/prompts'
+import { bumpCounter } from '../db/sql/rate'
+import type { Queryable } from '../db/types'
+import type { Deps, Visitor } from './types'
+
+export function createEngagementService({ db, config, clock }: Deps) {
+  const scramble = (ip: string, now: Date) => ipHash(ip, config.IP_HASH_SECRET, utcDay(now))
+
+  async function limit(q: Queryable, key: string, max: number, expiresAt: Date, message?: string) {
+    if ((await bumpCounter(q, key, expiresAt)) > max) throw fail.rateLimited(message)
+  }
+
+  async function knownVisitor(q: Queryable, visitorId: string) {
+    if (!(await isKnownVisitor(q, visitorId))) throw fail.unknownVisitor()
+  }
+
+  async function publishedPrompt(q: Queryable, promptId: string) {
+    if ((await getPromptStatus(q, promptId)) !== 'published') throw fail.notFound('That prompt was not found.')
+  }
+
+  async function siteCounters(): Promise<HeartbeatResponse> {
+    const site = await getSiteStats(db)
+    return { visitors: site.visitors, live: Math.max(1, site.live), next: site.heartbeat_seconds }
+  }
+
+  return {
+    /**
+     * Registers the browser (counted as a visitor unless its IP already brought in too many new browsers),
+     * marks it live, and counts the prompts it viewed since the last heartbeat. Bots get the numbers back
+     * but leave no trace.
+     */
+    async heartbeat(visitor: Visitor, viewed: string[]): Promise<HeartbeatResponse> {
+      if (looksLikeBot(visitor.userAgent)) return siteCounters()
+      const now = clock()
+      await db.tx(async (q) => {
+        if (!(await touchPresence(q, visitor.visitorId, now, RATE_LIMITS.heartbeatMinSeconds))) return
+        const { isNew, counted: alreadyCounted } = await registerVisitor(q, visitor.visitorId, now)
+        let counted = alreadyCounted
+        if (isNew) {
+          const ip = scramble(visitor.ip, now)
+          const perHour = await bumpCounter(q, `nv:h:${ip}:${utcHour(now)}`, addMs(now, 2 * HOUR))
+          const perDay = await bumpCounter(q, `nv:d:${ip}:${utcDay(now)}`, endOfUtcDay(now))
+          if (perHour <= RATE_LIMITS.newVisitorsPerIp.hour && perDay <= RATE_LIMITS.newVisitorsPerIp.day) {
+            await markVisitorCounted(q, visitor.visitorId)
+            await addTally(q, null, 'visitor', 1, now)
+            counted = true
+          }
+        }
+        // Views only count from counted browsers, so made-up visitor IDs can't inflate them.
+        if (counted && viewed.length) await recordViews(q, utcDay(now), visitor.visitorId, [...new Set(viewed)], now)
+      })
+      return siteCounters()
+    },
+
+    async like(visitor: Visitor, promptId: string): Promise<LikeResponse> {
+      const now = clock()
+      return db.tx(async (q) => {
+        await knownVisitor(q, visitor.visitorId)
+        await limit(
+          q,
+          `lk:m:${visitor.visitorId}:${utcMinute(now)}`,
+          RATE_LIMITS.likesPerVisitor.minute,
+          addMs(now, 2 * MINUTE),
+        )
+        await limit(q, `lk:d:${visitor.visitorId}:${utcDay(now)}`, RATE_LIMITS.likesPerVisitor.day, endOfUtcDay(now))
+        await publishedPrompt(q, promptId)
+        if (!(await insertLike(q, promptId, visitor.visitorId, now))) return { liked: true }
+
+        // Saved either way; counted only within the per-IP limits.
+        const ip = scramble(visitor.ip, now)
+        const day = utcDay(now)
+        const onPrompt = await bumpCounter(q, `lc:p:${ip}:${promptId}:${day}`, endOfUtcDay(now))
+        if (onPrompt > RATE_LIMITS.countedLikesPerIpPerPrompt.day) return { liked: true }
+        const total = await bumpCounter(q, `lc:i:${ip}:${day}`, endOfUtcDay(now))
+        if (total > RATE_LIMITS.countedLikesPerIp.day) return { liked: true }
+        await markLikeCounted(q, promptId, visitor.visitorId)
+        await addTally(q, promptId, 'like', 1, now)
+        return { liked: true }
+      })
+    },
+
+    async unlike(visitor: Visitor, promptId: string): Promise<LikeResponse> {
+      const now = clock()
+      return db.tx(async (q) => {
+        await knownVisitor(q, visitor.visitorId)
+        await limit(
+          q,
+          `lk:m:${visitor.visitorId}:${utcMinute(now)}`,
+          RATE_LIMITS.likesPerVisitor.minute,
+          addMs(now, 2 * MINUTE),
+        )
+        await limit(q, `lk:d:${visitor.visitorId}:${utcDay(now)}`, RATE_LIMITS.likesPerVisitor.day, endOfUtcDay(now))
+        const removed = await deleteLike(q, promptId, visitor.visitorId)
+        if (removed?.counted) await addTally(q, promptId, 'like', -1, now)
+        return { liked: false }
+      })
+    },
+
+    async copy(visitor: Visitor, promptId: string): Promise<CopyResponse> {
+      const now = clock()
+      return db.tx(async (q) => {
+        await knownVisitor(q, visitor.visitorId)
+        await limit(
+          q,
+          `cp:m:${visitor.visitorId}:${utcMinute(now)}`,
+          RATE_LIMITS.copiesPerVisitor.minute,
+          addMs(now, 2 * MINUTE),
+        )
+        await publishedPrompt(q, promptId)
+        return { counted: await recordCopy(q, utcDay(now), visitor.visitorId, promptId, now) }
+      })
+    },
+
+    async report(visitor: Visitor, input: Required<ReportRequest>): Promise<{ ok: true }> {
+      const now = clock()
+      await db.tx(async (q) => {
+        await knownVisitor(q, visitor.visitorId)
+        await limit(
+          q,
+          `rp:d:${visitor.visitorId}:${utcDay(now)}`,
+          RATE_LIMITS.reportsPerVisitor.day,
+          endOfUtcDay(now),
+          "You've sent several reports today. Thanks — we'll look at them.",
+        )
+        await publishedPrompt(q, input.promptId)
+        const saved = await insertReport(q, {
+          promptId: input.promptId,
+          visitorId: visitor.visitorId,
+          ipHash: scramble(visitor.ip, now),
+          reason: input.reason,
+          note: input.note,
+          now,
+        })
+        if (!saved) throw fail.conflict('You already reported this prompt.')
+      })
+      return { ok: true }
+    },
+  }
+}
+
+export type EngagementService = ReturnType<typeof createEngagementService>

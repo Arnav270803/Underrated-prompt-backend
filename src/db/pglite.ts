@@ -27,7 +27,8 @@ function wrap(target: PgliteLike): Queryable {
   return {
     async query<T>(text: string, params?: unknown[]): Promise<QueryResult<T>> {
       const result = await target.query<T>(text, params)
-      return { rows: result.rows, rowCount: result.affectedRows ?? result.rows.length }
+      // node-postgres counts the rows a SELECT returned; PGlite reports 0 affected rows for it.
+      return { rows: result.rows, rowCount: Math.max(result.affectedRows ?? 0, result.rows.length) }
     },
     async exec(sql: string) {
       await target.exec(sql)

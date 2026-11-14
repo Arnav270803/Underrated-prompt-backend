@@ -33,6 +33,7 @@
     "@aws-sdk/rds-signer": "^3.1169.0",
     "@aws-sdk/s3-presigned-post": "^3.1169.0",
     "@aws-sdk/s3-request-presigner": "^3.1169.0",
+    "@hono/aws-lambda": "^1.0.1",
     "@hono/node-server": "^2.1.8",
     "hono": "^4.13.18",
     "jose": "^6.2.17",

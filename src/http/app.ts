@@ -1,0 +1,215 @@
+/**
+ * The HTTP API (Hono). One factory, three surfaces:
+ *   engage  anonymous actions: heartbeat, like, copy, report        (Lambda: engage)
+ *   api     signed-in actions: profile, uploads, prompts, admin     (Lambda: api, behind the JWT authorizer)
+ *   all     both, for the local dev server and tests
+ */
+import { type Context, Hono, type MiddlewareHandler } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
+import type { Config } from '../config'
+import { ERROR_CODES } from '../contract/errors'
+import {
+  banRequest,
+  handleSchema,
+  heartbeatRequest,
+  moderationRequest,
+  profileRequest,
+  promptRequest,
+  reportRequest,
+  resolveReportRequest,
+  visitorIdSchema,
+} from '../contract/schemas'
+import { AppError, fail } from '../core/errors'
+import { safeEqual } from '../core/hash'
+import { newRequestId } from '../core/ids'
+import { clientIp } from '../core/ip'
+import { RATE_LIMITS } from '../core/limits'
+import type { Logger } from '../log'
+import type { Services } from '../services'
+import type { Identity, Visitor } from '../services/types'
+import type { Authenticate } from './auth'
+import { parse, promptIdParam, readJson, reportIdParam } from './validate'
+
+export type Surface = 'engage' | 'api' | 'all'
+
+export type AppEnv = { Variables: { requestId: string; visitor: Visitor; identity: Identity } }
+
+export interface AppOptions {
+  surface: Surface
+  services: Services
+  config: Config
+  log: Logger
+  /** The connection's IP: the socket locally, API Gateway's sourceIp in Lambda. */
+  socketIp: (c: Context) => string | undefined
+  /** The signed-in user, or null without a valid token. */
+  authenticate: Authenticate
+  clock?: () => Date
+}
+
+export function errorBody(code: string, message: string, fields?: Record<string, string>) {
+  return { error: fields ? { code, message, fields } : { code, message } }
+}
+
+export function createApp(options: AppOptions): Hono<AppEnv> {
+  const { surface, services: s, config, log } = options
+  const clock = options.clock ?? (() => new Date())
+  const app = new Hono<AppEnv>()
+
+  app.onError((error, c) => {
+    if (error instanceof AppError) {
+      return c.json(errorBody(error.code, error.message, error.fields), error.status as ContentfulStatusCode)
+    }
+    log.error('Unhandled error', { requestId: c.get('requestId'), method: c.req.method, path: c.req.path, error })
+    return c.json(errorBody(ERROR_CODES.internal, 'Something went wrong on our side. Please try again.'), 500)
+  })
+
+  app.notFound((c) => c.json(errorBody(ERROR_CODES.notFound, 'Not found.'), 404))
+
+  app.use('*', async (c, next) => {
+    const started = performance.now()
+    const requestId = newRequestId()
+    c.set('requestId', requestId)
+    await next()
+    c.header('X-Request-Id', requestId)
+    c.header('Cache-Control', 'no-store')
+    c.header('X-Content-Type-Options', 'nosniff')
+    log.info('request', {
+      requestId,
+      method: c.req.method,
+      path: c.req.path,
+      status: c.res.status,
+      ms: Math.round(performance.now() - started),
+    })
+  })
+
+  // Behind CloudFront: refuse requests that didn't come through it (and so skipped the firewall).
+  const originSecret = config.ORIGIN_VERIFY_SECRET
+  if (originSecret) {
+    app.use('/api/*', async (c, next) => {
+      if (!safeEqual(c.req.header('x-origin-verify') ?? '', originSecret)) throw fail.forbidden('Use the site address.')
+      await next()
+    })
+  }
+
+  // Other websites can't make a visitor's browser like or report things. (Every write also needs a custom
+  // header, which browsers won't send cross-site without a CORS preflight that this API never approves.)
+  app.use('/api/*', async (c, next) => {
+    if (c.req.header('sec-fetch-site') === 'cross-site') throw fail.forbidden('Requests from other sites are refused.')
+    await next()
+  })
+
+  app.use(
+    '/api/*',
+    bodyLimit({
+      maxSize: RATE_LIMITS.requestBodyBytes,
+      onError: (c) => c.json(errorBody(ERROR_CODES.payloadTooLarge, 'That request is too large.'), 413),
+    }),
+  )
+
+  /* ---------------------------------------------------------------- who is calling */
+
+  // CloudFront's viewer-address header is only trusted when requests are known to come through CloudFront.
+  const trustCdnHeaders = Boolean(originSecret)
+  const visitor: MiddlewareHandler<AppEnv> = async (c, next) => {
+    const id = visitorIdSchema.safeParse(c.req.header('x-visitor-id'))
+    if (!id.success) throw fail.badRequest('Missing or invalid X-Visitor-Id header.')
+    const header = (name: string) =>
+      name === 'cloudfront-viewer-address' && !trustCdnHeaders ? undefined : c.req.header(name)
+    const { ip } = clientIp(header, options.socketIp(c), config.TRUSTED_PROXY_HOPS)
+    c.set('visitor', { visitorId: id.data.toLowerCase(), ip, userAgent: c.req.header('user-agent') })
+    await next()
+  }
+
+  const signedIn: MiddlewareHandler<AppEnv> = async (c, next) => {
+    const identity = await options.authenticate(c)
+    if (!identity) throw fail.unauthorized()
+    c.set('identity', identity)
+    await next()
+  }
+
+  const admin: MiddlewareHandler<AppEnv> = async (c, next) => {
+    if (!c.get('identity').isAdmin) throw fail.forbidden('Only admins can do that.')
+    await next()
+  }
+
+  /* ---------------------------------------------------------------- routes */
+
+  app.get('/api/health', (c) => c.json({ ok: true as const, surface, time: clock().toISOString() }))
+
+  if (surface !== 'api') {
+    app.post('/api/presence', visitor, async (c) => {
+      const { viewed } = await readJson(c, heartbeatRequest)
+      return c.json(await s.engagement.heartbeat(c.get('visitor'), viewed))
+    })
+    app.put('/api/prompts/:id/like', visitor, async (c) =>
+      c.json(await s.engagement.like(c.get('visitor'), promptIdParam(c))),
+    )
+    app.delete('/api/prompts/:id/like', visitor, async (c) =>
+      c.json(await s.engagement.unlike(c.get('visitor'), promptIdParam(c))),
+    )
+    app.post('/api/prompts/:id/copy', visitor, async (c) =>
+      c.json(await s.engagement.copy(c.get('visitor'), promptIdParam(c))),
+    )
+    app.post('/api/reports', visitor, async (c) =>
+      c.json(await s.engagement.report(c.get('visitor'), await readJson(c, reportRequest))),
+    )
+  }
+
+  if (surface !== 'engage') {
+    app.get('/api/me', signedIn, async (c) => c.json(await s.profiles.me(c.get('identity'))))
+    app.post('/api/me', signedIn, async (c) =>
+      c.json(await s.profiles.create(c.get('identity'), await readJson(c, profileRequest)), 201),
+    )
+    app.patch('/api/me', signedIn, async (c) =>
+      c.json(await s.profiles.update(c.get('identity'), await readJson(c, profileRequest))),
+    )
+    app.get('/api/me/prompts', signedIn, async (c) => c.json(await s.prompts.listMine(c.get('identity'))))
+    app.get('/api/handles/:handle', signedIn, async (c) =>
+      c.json(await s.profiles.checkHandle(c.get('identity'), c.req.param('handle'))),
+    )
+
+    app.post('/api/uploads', signedIn, async (c) => c.json(await s.uploads.createSlot(c.get('identity')), 201))
+    app.post('/api/prompts', signedIn, async (c) =>
+      c.json(await s.prompts.submit(c.get('identity'), await readJson(c, promptRequest)), 201),
+    )
+    app.patch('/api/prompts/:id', signedIn, async (c) => {
+      const id = promptIdParam(c)
+      return c.json(await s.prompts.update(c.get('identity'), id, await readJson(c, promptRequest)))
+    })
+    app.delete('/api/prompts/:id', signedIn, async (c) =>
+      c.json(await s.prompts.remove(c.get('identity'), promptIdParam(c))),
+    )
+
+    app.get('/api/admin/queue', signedIn, admin, async (c) => c.json(await s.moderation.queue(c.get('identity'))))
+    app.post('/api/admin/prompts/:id/approve', signedIn, admin, async (c) =>
+      c.json(await s.moderation.approve(c.get('identity'), promptIdParam(c))),
+    )
+    app.post('/api/admin/prompts/:id/reject', signedIn, admin, async (c) => {
+      const id = promptIdParam(c)
+      const { reason } = await readJson(c, moderationRequest)
+      return c.json(await s.moderation.reject(c.get('identity'), id, reason))
+    })
+    app.post('/api/admin/prompts/:id/remove', signedIn, admin, async (c) => {
+      const id = promptIdParam(c)
+      const { reason } = await readJson(c, moderationRequest)
+      return c.json(await s.moderation.remove(c.get('identity'), id, reason))
+    })
+    app.get('/api/admin/reports', signedIn, admin, async (c) => c.json(await s.moderation.reports(c.get('identity'))))
+    app.post('/api/admin/reports/:id/resolve', signedIn, admin, async (c) => {
+      const id = reportIdParam(c)
+      const { action } = await readJson(c, resolveReportRequest)
+      return c.json(await s.moderation.resolveReport(c.get('identity'), id, action))
+    })
+    app.post('/api/admin/users/:handle/ban', signedIn, admin, async (c) => {
+      const handle = parse(handleSchema, c.req.param('handle'))
+      const { reason } = await readJson(c, banRequest)
+      return c.json(await s.moderation.setBan(c.get('identity'), handle, true, reason))
+    })
+    app.post('/api/admin/users/:handle/unban', signedIn, admin, async (c) =>
+      c.json(await s.moderation.setBan(c.get('identity'), parse(handleSchema, c.req.param('handle')), false)),
+    )
+  }
+
+  return app
+}
