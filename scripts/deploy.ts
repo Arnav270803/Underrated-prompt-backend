@@ -251,9 +251,14 @@ Still to do by hand (docs/RUNBOOK.md):
   - Google Cloud Console: add ${outputs.GoogleRedirectUri} as an authorized redirect URI.
   - CloudFront console: switch distribution ${outputs.DistributionId} to the Free flat-rate plan.
   - Confirm the alarm subscription email AWS just sent.
-  - Frontend: build with the values below, then: npm run deploy -- frontend --dist ../frontend/dist
-      VITE_API_MODE=live  VITE_AUTH_MODE=cognito
-      VITE_COGNITO_DOMAIN=${outputs.AuthDomain}  VITE_COGNITO_CLIENT_ID=${outputs.UserPoolClientId}
+  - Frontend: put these in the frontend's .env.production.local, run "npm run build" there, then here:
+    npm run deploy -- frontend --dist ../frontend/dist
+      VITE_API_MODE=live
+      VITE_AUTH_MODE=cognito
+      VITE_COGNITO_AUTHORITY=https://cognito-idp.${region}.amazonaws.com/${outputs.UserPoolId}
+      VITE_COGNITO_CLIENT_ID=${outputs.UserPoolClientId}
+      VITE_COGNITO_DOMAIN=${outputs.AuthDomain}
+      VITE_UPLOADS_ORIGIN=https://${outputs.UploadsBucketName}.s3.amazonaws.com https://${outputs.UploadsBucketName}.s3.${region}.amazonaws.com
   - Sign in once, then make yourself admin:
       aws cognito-idp admin-add-user-to-group --region ${region} --user-pool-id ${outputs.UserPoolId} --group-name admin --username <your user name>
   - Smoke test: npm run smoke -- --base ${outputs.SiteUrl}`)

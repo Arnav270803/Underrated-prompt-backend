@@ -74,7 +74,7 @@ The script shows what it found and asks you to type `yes` (the database costs ab
 - **Google:** if you used a different auth prefix, make sure the `GoogleRedirectUri` output is in the Google client's redirect URIs.
 - **CloudFront plan:** CloudFront console → the distribution (`DistributionId`) → *Pricing plan* → **Free** flat-rate plan. Do this right away: the plan covers the firewall, which is otherwise billed (about $7/month).
 - **Alarm email:** confirm the SNS subscription email AWS sent to `--alert-email`.
-- **Frontend:** in the frontend repo, build with the values the deploy printed (`VITE_API_MODE=live`, `VITE_AUTH_MODE=cognito`, `VITE_COGNITO_DOMAIN`, `VITE_COGNITO_CLIENT_ID`), then from this repo: `npm run deploy -- frontend --dist ../frontend/dist`.
+- **Frontend:** in the frontend repo, put the values the deploy printed (`VITE_API_MODE`, `VITE_AUTH_MODE`, `VITE_COGNITO_AUTHORITY`, `VITE_COGNITO_CLIENT_ID`, `VITE_COGNITO_DOMAIN`, `VITE_UPLOADS_ORIGIN`; the list is in its `.env.example`) into `.env.production.local`, run `npm run build`, then from this repo: `npm run deploy -- frontend --dist ../frontend/dist`.
 - **Admin:** sign in on the site once, then [make yourself an admin](#making-someone-an-admin).
 - **Smoke test:** `npm run smoke -- --base <SiteUrl>`. For the signed-in steps, copy your ID token from the browser (DevTools → Application → Session storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
 
