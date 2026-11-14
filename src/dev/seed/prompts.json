@@ -1,0 +1,664 @@
+{
+  "creators": [
+    {
+      "handle": "lena.makes",
+      "displayName": "Lena Park",
+      "bio": "Travel photographer turned prompt nerd. Golden hour or bust.",
+      "links": ["https://example.com/lena"],
+      "joinedHoursAgo": 5040
+    },
+    {
+      "handle": "archivisual",
+      "displayName": "Archi Visual",
+      "bio": "Architectural renders and calm spaces.",
+      "links": [],
+      "joinedHoursAgo": 4320
+    },
+    {
+      "handle": "productivy",
+      "displayName": "Jordan Reyes",
+      "bio": "B2B sales emails that actually get replies.",
+      "links": ["https://example.com/jordan"],
+      "joinedHoursAgo": 3840
+    },
+    {
+      "handle": "foodframes",
+      "displayName": "Food Frames",
+      "bio": "Food photography prompts. Hungry yet?",
+      "links": [],
+      "joinedHoursAgo": 3600
+    },
+    {
+      "handle": "naturepixels",
+      "displayName": "Nature Pixels",
+      "bio": "Mountains, light and patience.",
+      "links": [],
+      "joinedHoursAgo": 3360
+    },
+    {
+      "handle": "devwithmike",
+      "displayName": "Mike Chen",
+      "bio": "TypeScript, Python and prompts that ship code.",
+      "links": ["https://example.com/mike"],
+      "joinedHoursAgo": 3120
+    },
+    {
+      "handle": "studiosam",
+      "displayName": "Sam Ortiz",
+      "bio": "Interiors and cozy workspaces.",
+      "links": [],
+      "joinedHoursAgo": 2880
+    },
+    {
+      "handle": "artbykai",
+      "displayName": "Kai",
+      "bio": "Illustration and character design.",
+      "links": ["https://example.com/kai"],
+      "joinedHoursAgo": 2760
+    },
+    {
+      "handle": "pixelcraft",
+      "displayName": "Pixel Craft",
+      "bio": "Photo restoration and enhancement.",
+      "links": [],
+      "joinedHoursAgo": 2400
+    },
+    {
+      "handle": "brandpixels",
+      "displayName": "Brand Pixels",
+      "bio": "Studio product shots for small brands.",
+      "links": [],
+      "joinedHoursAgo": 2280
+    },
+    {
+      "handle": "learnwithsara",
+      "displayName": "Sara Malik",
+      "bio": "Learning plans and study prompts.",
+      "links": ["https://example.com/sara"],
+      "joinedHoursAgo": 2160
+    },
+    {
+      "handle": "droneviews",
+      "displayName": "Drone Views",
+      "bio": "Aerial shots, real and generated.",
+      "links": [],
+      "joinedHoursAgo": 1920
+    },
+    {
+      "handle": "datavizdan",
+      "displayName": "Dan Weller",
+      "bio": "Dashboards and data viz.",
+      "links": ["https://example.com/dan"],
+      "joinedHoursAgo": 1680
+    },
+    {
+      "handle": "pawsandpixels",
+      "displayName": "Paws & Pixels",
+      "bio": "Pet portraits with feeling.",
+      "links": [],
+      "joinedHoursAgo": 1440
+    },
+    {
+      "handle": "moodframes",
+      "displayName": "Mood Frames",
+      "bio": "Cozy, moody scenes.",
+      "links": [],
+      "joinedHoursAgo": 1320
+    },
+    {
+      "handle": "tunesmith",
+      "displayName": "Tune Smith",
+      "bio": "Music prompts for Suno and Udio.",
+      "links": [],
+      "joinedHoursAgo": 1080
+    },
+    {
+      "handle": "notetaker",
+      "displayName": "Nina Brooks",
+      "bio": "Productivity prompts for busy teams.",
+      "links": [],
+      "joinedHoursAgo": 960
+    },
+    {
+      "handle": "questcraft",
+      "displayName": "Quest Craft",
+      "bio": "Text adventures and roleplay games.",
+      "links": [],
+      "joinedHoursAgo": 840
+    },
+    {
+      "handle": "copyhouse",
+      "displayName": "Copy House",
+      "bio": "Landing pages and ad copy.",
+      "links": [],
+      "joinedHoursAgo": 720
+    },
+    {
+      "handle": "sqlsensei",
+      "displayName": "Ravi Kumar",
+      "bio": "Databases, SQL and performance.",
+      "links": [],
+      "joinedHoursAgo": 600
+    },
+    {
+      "handle": "researchrae",
+      "displayName": "Rae Thompson",
+      "bio": "Research workflows that respect sources.",
+      "links": [],
+      "joinedHoursAgo": 480
+    }
+  ],
+  "prompts": [
+    {
+      "id": "k7Qp2xRm4T",
+      "title": "Cinematic travel portrait",
+      "type": "image",
+      "handle": "lena.makes",
+      "whatItDoes": "Turns any person and place into a warm, editorial travel portrait.",
+      "body": "Cinematic travel portrait of {{subject}} standing on {{location}} at golden hour, wind in their hair, wearing {{outfit}}. Shot on an 85mm lens at f/1.4, shallow depth of field, warm rim light, soft film grain, muted earthy palette, editorial magazine look.",
+      "tools": ["Midjourney", "Flux"],
+      "tags": ["portrait", "travel", "cinematic"],
+      "images": [
+        {
+          "file": "cinematic-portrait",
+          "width": 534,
+          "height": 384,
+          "role": "result",
+          "alt": "Woman with windswept hair and a rust scarf at golden hour"
+        }
+      ],
+      "sampleOutput": "",
+      "tips": "Name a real place for {{location}} (\"a cliff above Lisbon\") and the light behaves much more naturally.",
+      "settings": "--ar 4:5 --style raw --stylize 200",
+      "videoUrl": "",
+      "publishedHoursAgo": 5,
+      "stats": [1840, 1190, 21400]
+    },
+    {
+      "id": "B3nW8vLq1Z",
+      "title": "Modern minimal house render",
+      "type": "image",
+      "handle": "archivisual",
+      "whatItDoes": "A photoreal render of a glass house at dusk, ready for a portfolio.",
+      "body": "Architectural visualization of a modern minimal {{building}} on the edge of a {{landscape}} at dusk. Floor-to-ceiling glass, warm interior lighting, cantilevered wooden deck, black steel frame, calm water reflections, tall pine trees, soft fog. Photorealistic, 24mm lens, eye level, high dynamic range.",
+      "tools": ["Midjourney", "GPT Image"],
+      "tags": ["architecture", "3d-render", "interior"],
+      "images": [
+        {
+          "file": "minimal-house",
+          "width": 532,
+          "height": 386,
+          "role": "result",
+          "alt": "Glass house with warm lights beside a lake at dusk"
+        }
+      ],
+      "sampleOutput": "",
+      "tips": "",
+      "settings": "--ar 16:9 --stylize 150",
+      "videoUrl": "",
+      "publishedHoursAgo": 7,
+      "stats": [1710, 1100, 19800]
+    },
+    {
+      "id": "Rt5Hy9cJ2a",
+      "title": "Re-engagement email (B2B)",
+      "type": "writing",
+      "handle": "productivy",
+      "whatItDoes": "Writes a short, friendly email that wakes up a lead who went quiet.",
+      "body": "You are a senior B2B account executive. Write a short re-engagement email to {{name}}, a {{role}} at {{company}} we last spoke with {{time since}} ago.\n\nRules:\n- Under 120 words, friendly, zero guilt-tripping\n- Open with something genuinely new: {{update}}\n- One clear, low-effort call to action (a yes/no question)\n- No buzzwords like \"circle back\" or \"touch base\"\n\nGive me 2 subject lines and the email body.",
+      "tools": ["ChatGPT", "Claude"],
+      "tags": ["email", "sales", "b2b"],
+      "images": [],
+      "sampleOutput": "# Email to re-engage a cold lead\nHi Alex,\n\nIt's been a while since we last connected. I wanted to share a quick update on what's new on our side: we just launched automated reporting, which cuts month-end prep from days to about an hour.\n\nGiven what you mentioned about your team's reporting load, would a 15-minute look next week be useful?\n\nEither way, hope Q3 is treating you well.\nJordan",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 9,
+      "stats": [1590, 1150, 17600]
+    },
+    {
+      "id": "Ms4Kd7Pq8e",
+      "title": "Restaurant-style food photo",
+      "type": "image",
+      "handle": "foodframes",
+      "whatItDoes": "Makes any dish look like it came out of a Michelin-starred kitchen.",
+      "body": "Professional food photography of {{dish}} plated in a fine-dining restaurant. 45-degree angle, dark slate background, soft window light from the left, shallow depth of field, glistening textures, fresh herbs and microgreens, a few crumbs for realism. Shot on a 100mm macro lens, Michelin-guide style.",
+      "tools": ["Midjourney", "Flux"],
+      "tags": ["food", "photography", "product"],
+      "images": [
+        {
+          "file": "salmon-plate",
+          "width": 534,
+          "height": 388,
+          "role": "result",
+          "alt": "Seared salmon with herbs and cherry tomatoes on a dark plate"
+        }
+      ],
+      "sampleOutput": "",
+      "tips": "",
+      "settings": "--ar 4:3 --style raw",
+      "videoUrl": "",
+      "publishedHoursAgo": 11,
+      "stats": [1480, 980, 18900]
+    },
+    {
+      "id": "Xg2Lw6Nb3u",
+      "title": "Golden hour mountain landscape",
+      "type": "image",
+      "handle": "naturepixels",
+      "whatItDoes": "An epic alpine landscape with alpenglow, the kind you'd print and frame.",
+      "body": "Epic landscape photo of a snow-covered {{mountain}} at golden hour. Alpenglow on the ridges, long shadows, wispy clouds catching pink light, crisp cold air, ultra-detailed rock textures. Wide-angle 16mm lens at f/11, National Geographic style.",
+      "tools": ["Midjourney", "Flux", "GPT Image"],
+      "tags": ["landscape", "nature", "mountains"],
+      "images": [
+        {
+          "file": "golden-mountain",
+          "width": 534,
+          "height": 384,
+          "role": "result",
+          "alt": "Snowy mountain peak glowing in golden light"
+        }
+      ],
+      "sampleOutput": "",
+      "tips": "",
+      "settings": "--ar 3:2",
+      "videoUrl": "",
+      "publishedHoursAgo": 13,
+      "stats": [1400, 900, 16200]
+    },
+    {
+      "id": "Ty8Vr3Fk5m",
+      "title": "Summarize text with TypeScript",
+      "type": "coding",
+      "handle": "devwithmike",
+      "whatItDoes": "Generates a typed, error-safe summarize function you can paste straight into a project.",
+      "body": "Write a TypeScript function `generateSummary(text: string): Promise<string>` that summarizes {{content type}} using the OpenAI SDK.\n\nRequirements:\n- Use async/await and proper types\n- Keep summaries under {{max words}} words\n- Handle API errors and empty input gracefully\n- Add a short JSDoc comment\n\nReturn only the code.",
+      "tools": ["ChatGPT", "Claude"],
+      "tags": ["typescript", "openai", "api"],
+      "images": [],
+      "sampleOutput": "```ts generateSummary.ts\nexport async function\n generateSummary(text: string) {\n  const res = await openai.chat.\n   completions.create({\n    model: \"gpt-4o-mini\",\n    messages: [\n    { role: \"user\", content: text }\n    ]\n  });\n  return res.choices[0].message.content;\n}\n```",
+      "tips": "Swap in your own model name. The structure works with any chat-completions style SDK.",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 16,
+      "stats": [1330, 930, 14800]
+    },
+    {
+      "id": "Hc6Zp1Qs9d",
+      "title": "Productive workspace setup",
+      "type": "image",
+      "handle": "studiosam",
+      "whatItDoes": "A calm, sunlit home-office scene for blog headers and wallpapers.",
+      "body": "Interior photo of a calm, productive home-office corner: {{desk material}} desk facing a large window, open laptop, brass desk lamp glowing, a few plants, neatly stacked books, morning light with soft shadows. Minimal clutter, warm neutral tones, 35mm lens, lifestyle magazine style.",
+      "tools": ["Midjourney", "GPT Image"],
+      "tags": ["interior", "workspace", "lifestyle"],
+      "images": [
+        {
+          "file": "workspace",
+          "width": 532,
+          "height": 386,
+          "role": "result",
+          "alt": "Wooden desk with laptop and lamp by a bright window"
+        }
+      ],
+      "sampleOutput": "",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 19,
+      "stats": [1240, 800, 15500]
+    },
+    {
+      "id": "Pn3Jx7Wt2g",
+      "title": "Stylized character illustration",
+      "type": "image",
+      "handle": "artbykai",
+      "whatItDoes": "Painterly neon-city character art with cinematic rim lighting.",
+      "body": "Stylized digital illustration of {{character}} in a rainy neon city at night, wearing glowing headphones, looking up at the sky. Painterly brush strokes, cyan and orange rim lighting, bokeh city lights, light rain streaks, semi-realistic anime style, highly detailed face.",
+      "tools": ["Midjourney"],
+      "tags": ["character", "illustration", "neon"],
+      "images": [
+        {
+          "file": "neon-character",
+          "width": 534,
+          "height": 392,
+          "role": "result",
+          "alt": "Illustrated woman with glowing headphones in a rainy neon city"
+        }
+      ],
+      "sampleOutput": "",
+      "tips": "",
+      "settings": "--ar 4:5 --niji 6",
+      "videoUrl": "",
+      "publishedHoursAgo": 22,
+      "stats": [1170, 760, 13900]
+    },
+    {
+      "id": "Fq9Ld4Mz6r",
+      "title": "Photo enhancement (before/after)",
+      "type": "image",
+      "handle": "pixelcraft",
+      "whatItDoes": "Cleans up noisy, grainy portraits while keeping real skin texture.",
+      "body": "Enhance this portrait photo:\n- remove noise and grain\n- even out skin tone but keep natural texture (pores, freckles)\n- fix the white balance\n- recover detail in the eyes and hair\n\nDon't change the face shape, expression or background. Keep the same framing.",
+      "tools": ["GPT Image", "Gemini"],
+      "tags": ["retouching", "portrait", "restoration"],
+      "images": [
+        {
+          "file": "enhance-before",
+          "width": 516,
+          "height": 302,
+          "role": "input",
+          "alt": "Grainy, noisy close-up portrait before enhancement"
+        },
+        {
+          "file": "enhance-after",
+          "width": 516,
+          "height": 302,
+          "role": "result",
+          "alt": "The same portrait after enhancement, clean and natural"
+        }
+      ],
+      "sampleOutput": "",
+      "tips": "Upload the original photo with this prompt. Ask for \"the same framing\" or the model may crop it.",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 25,
+      "stats": [1090, 790, 14100]
+    },
+    {
+      "id": "Wb5Yt2Kc8n",
+      "title": "Studio product shot",
+      "type": "image",
+      "handle": "brandpixels",
+      "whatItDoes": "A premium, dark studio product photo for e-commerce and ads.",
+      "body": "Premium studio product shot of {{product}} on a dark seamless background. Single softbox from above right, subtle rim light, deep shadows, glossy reflections on the surface below, ultra-sharp details, minimalist luxury advertising style. 100mm lens at f/8.",
+      "tools": ["Midjourney", "Flux"],
+      "tags": ["product", "studio", "ecommerce"],
+      "images": [
+        {
+          "file": "studio-headphones",
+          "width": 534,
+          "height": 386,
+          "role": "result",
+          "alt": "Black over-ear headphones on a dark studio background"
+        }
+      ],
+      "sampleOutput": "",
+      "tips": "",
+      "settings": "--ar 1:1 --style raw",
+      "videoUrl": "",
+      "publishedHoursAgo": 28,
+      "stats": [1020, 700, 12600]
+    },
+    {
+      "id": "Jd7Hs3Vp4x",
+      "title": "30-day skill learning plan",
+      "type": "learning",
+      "handle": "learnwithsara",
+      "whatItDoes": "Builds a week-by-week plan to learn any skill, starting from where you are now.",
+      "body": "Act as an expert coach. Build me a 30-day plan to learn {{skill}}, starting from {{current level}}. I can practice {{hours per day}} hours a day.\n\nFor each week give: the goal, 3–5 daily tasks, one mini-project, and how I'll know I'm on track. End with the 5 best free resources.",
+      "tools": ["ChatGPT", "Claude", "Gemini"],
+      "tags": ["learning", "planning", "study"],
+      "images": [],
+      "sampleOutput": "# 30-day skill learning plan\n- [x] Week 1: Foundations & setup\n- [x] Week 2: Guided practice\n- [x] Week 3: Real project\n- [x] Week 4: Polish & next steps",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 31,
+      "stats": [960, 720, 11800]
+    },
+    {
+      "id": "Gm2Rc8Xw5k",
+      "title": "Aerial travel shot",
+      "type": "image",
+      "handle": "droneviews",
+      "whatItDoes": "A top-down drone photo of a dramatic coastline in vivid, natural color.",
+      "body": "Aerial drone photograph of a dramatic {{coastline}}: turquoise water, white surf against sandstone sea stacks, a winding cliff path, golden afternoon light. Top-down 45° angle, crisp details, vivid but natural colors.",
+      "tools": ["Midjourney", "Flux"],
+      "tags": ["aerial", "travel", "coast"],
+      "images": [
+        {
+          "file": "aerial-coast",
+          "width": 532,
+          "height": 368,
+          "role": "result",
+          "alt": "Aerial view of turquoise sea and sandstone sea stacks"
+        }
+      ],
+      "sampleOutput": "",
+      "tips": "",
+      "settings": "--ar 4:3",
+      "videoUrl": "",
+      "publishedHoursAgo": 35,
+      "stats": [900, 620, 11900]
+    },
+    {
+      "id": "Nz4Tb6Lq1y",
+      "title": "Clean analytics dashboard",
+      "type": "coding",
+      "handle": "datavizdan",
+      "whatItDoes": "Generates a polished React + Tailwind metric card with a hand-drawn SVG chart.",
+      "body": "Build a single-file React + Tailwind component for a clean, dark analytics card showing {{metric}}.\n\nInclude: the current value, the % change vs last month (green if up, red if down), and a smooth area chart of the last 12 months. Neutral dark palette with one accent color, 16px radius, generous spacing. No chart libraries: draw the chart with SVG.",
+      "tools": ["Claude", "ChatGPT"],
+      "tags": ["react", "tailwind", "dashboard"],
+      "images": [
+        {
+          "file": "analytics-dashboard",
+          "width": 550,
+          "height": 400,
+          "role": "result",
+          "alt": "Dark dashboard card: monthly revenue $128,420, up 12.4%, with a green area chart"
+        }
+      ],
+      "sampleOutput": "",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 39,
+      "stats": [840, 640, 10400]
+    },
+    {
+      "id": "Ev8Kp5Gs3h",
+      "title": "Pet portrait, natural light",
+      "type": "image",
+      "handle": "pawsandpixels",
+      "whatItDoes": "Warm, joyful pet portraits with real fur detail.",
+      "body": "Portrait of a {{breed}} sitting in tall grass at golden hour, tongue out and happy, looking at the camera. Natural backlight, warm tones, creamy bokeh background, sharp fur detail, catchlights in the eyes. 85mm lens at f/1.8.",
+      "tools": ["Midjourney", "GPT Image"],
+      "tags": ["pets", "portrait", "golden-hour"],
+      "images": [
+        {
+          "file": "golden-retriever",
+          "width": 534,
+          "height": 370,
+          "role": "result",
+          "alt": "Happy golden retriever in warm evening light"
+        }
+      ],
+      "sampleOutput": "",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 43,
+      "stats": [790, 560, 9800]
+    },
+    {
+      "id": "Qa3Mw9Dn7f",
+      "title": "Cozy rainy day scene",
+      "type": "image",
+      "handle": "moodframes",
+      "whatItDoes": "A cozy rainy-window still life for wallpapers and mood boards.",
+      "body": "Cozy rainy-day still life: a steaming {{drink}} in a ceramic mug on a wooden windowsill, raindrops on the glass, warm lamp glow, blurred city lights outside, soft moody tones, shallow depth of field. Calm and cinematic.",
+      "tools": ["Midjourney", "Flux"],
+      "tags": ["cozy", "moody", "still-life"],
+      "images": [
+        {
+          "file": "rainy-window",
+          "width": 534,
+          "height": 366,
+          "role": "result",
+          "alt": "Mugs by a rainy window with a warm lamp glowing"
+        }
+      ],
+      "sampleOutput": "",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 47,
+      "stats": [740, 540, 9300]
+    },
+    {
+      "id": "Uk6Fr2Hz8b",
+      "title": "Drone fly-through of a coastal town",
+      "type": "video",
+      "handle": "droneviews",
+      "whatItDoes": "An 8-second cinematic drone reveal of a seaside town at sunrise.",
+      "body": "Cinematic drone shot slowly flying over {{place}} at sunrise. Start high above the sea, glide toward the cliffs, then tilt down to reveal the town. Smooth, stable motion, natural colors, gentle waves, birds in the distance. 8 seconds, no text, no people close to the camera.",
+      "tools": ["Sora", "Veo", "Runway"],
+      "tags": ["drone", "cinematic", "travel"],
+      "images": [],
+      "sampleOutput": "",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 2,
+      "stats": [9, 14, 140]
+    },
+    {
+      "id": "Lc9Xn4Pt6w",
+      "title": "Lo-fi study beat with rain",
+      "type": "audio",
+      "handle": "tunesmith",
+      "whatItDoes": "An instrumental lo-fi track that loops cleanly for focus sessions.",
+      "body": "Create an instrumental lo-fi hip hop track for {{activity}}. 70–75 BPM, minor key, warm Rhodes piano, dusty vinyl crackle, soft brushed drums, mellow bassline, light rain ambience. No vocals. Calm, focused, slightly nostalgic. Make it loop cleanly.",
+      "tools": ["Suno", "Udio"],
+      "tags": ["lofi", "study", "instrumental"],
+      "images": [],
+      "sampleOutput": "# Track: \"Window Seat\"\nLo-fi hip hop · 72 BPM · F minor\n\nDusty vinyl crackle, warm Rhodes chords, soft brushed drums, a mellow bassline and distant rain. Instrumental, 2:30, loops cleanly.",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 3.5,
+      "stats": [6, 11, 95]
+    },
+    {
+      "id": "Sy2Dg7Jm5q",
+      "title": "Meeting notes to action items",
+      "type": "productivity",
+      "handle": "notetaker",
+      "whatItDoes": "Turns messy meeting notes into decisions, owners and deadlines.",
+      "body": "Here are raw notes from a meeting about {{topic}}:\n\n{{paste notes}}\n\nTurn them into:\n1. A 3-sentence summary\n2. Decisions made\n3. Action items as a checklist: owner, task, deadline\n4. Open questions\n\nIf an owner or deadline is missing, write \"TBD\" instead of guessing.",
+      "tools": ["ChatGPT", "Claude", "Any chatbot"],
+      "tags": ["meetings", "notes", "teamwork"],
+      "images": [],
+      "sampleOutput": "# Action items\n- [x] Priya: send the revised budget (Fri)\n- [x] Dev team: fix the checkout bug (Wed)\n- [x] Sam: book the offsite venue (TBD)\n- [x] Everyone: review the Q3 roadmap (Mon)",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 216,
+      "stats": [310, 690, 2100]
+    },
+    {
+      "id": "Oh5Wk8Rb3v",
+      "title": "Interactive dungeon master",
+      "type": "fun",
+      "handle": "questcraft",
+      "whatItDoes": "Runs a text adventure that remembers your health, items and choices.",
+      "body": "You are the game master of a text adventure set in {{world}}. I'm a {{character class}}.\n\nRules: describe each scene in under 100 words, always end with 3 numbered choices plus \"something else\", track my health and inventory in a short status line, and let my choices really change the story. Never decide what my character does. Start in a tense moment.",
+      "tools": ["Claude", "ChatGPT"],
+      "tags": ["roleplay", "game", "story"],
+      "images": [],
+      "sampleOutput": "# The Sunken Library\nYou wake on cold marble. Water drips from a ceiling lost in darkness, and somewhere below, pages are turning by themselves.\n\n1. Follow the sound\n2. Search the shelves\n3. Light your last torch\n\nHP 10/10 · Bag: rope, rusty key",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 144,
+      "stats": [240, 210, 1300]
+    },
+    {
+      "id": "Cz7Ns1Fy4j",
+      "title": "Landing page hero copy",
+      "type": "business",
+      "handle": "copyhouse",
+      "whatItDoes": "Five sharp hero sections for any product, each from a different angle.",
+      "body": "Write 5 hero sections for the landing page of {{product}}, a tool for {{audience}}.\n\nEach one needs a headline under 8 words, a subheadline under 20 words, and a button label. Make them specific and benefit-led, avoid buzzwords (\"revolutionize\", \"seamless\", \"unlock\"), and vary the angle: speed, money, status, fear of missing out, simplicity.",
+      "tools": ["ChatGPT", "Claude"],
+      "tags": ["copywriting", "landing-page", "marketing"],
+      "images": [],
+      "sampleOutput": "# Hero: the speed angle\nShip your side project this weekend.\n\nAuth, payments and emails already wired up, so you only build the part that matters.\n\n[ Start building free ]",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 288,
+      "stats": [180, 260, 2600]
+    },
+    {
+      "id": "Ir4Bq6Tx9l",
+      "title": "Speed up a slow SQL query",
+      "type": "coding",
+      "handle": "sqlsensei",
+      "whatItDoes": "Finds why a PostgreSQL query is slow and hands back the fix and the index.",
+      "body": "You are a PostgreSQL performance expert. Here's a slow query and its EXPLAIN ANALYZE output:\n\n{{query}}\n\n{{explain output}}\n\nFind the bottleneck and explain it in one paragraph, then give me the rewritten query and the exact indexes to add. Mention any trade-offs (write cost, disk space).",
+      "tools": ["ChatGPT", "Claude"],
+      "tags": ["sql", "postgres", "performance"],
+      "images": [],
+      "sampleOutput": "```sql optimized.sql\n-- Before: 2.4 s (sequential scan)\n-- After: 18 ms (index scan)\nCREATE INDEX CONCURRENTLY\n  idx_orders_user_created\n  ON orders (user_id, created_at DESC);\n\nSELECT id, total, created_at\nFROM orders\nWHERE user_id = $1\nORDER BY created_at DESC\nLIMIT 20;\n```",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 96,
+      "stats": [140, 330, 620]
+    },
+    {
+      "id": "Yp8Gd3Kw2s",
+      "title": "Literature review in 10 minutes",
+      "type": "learning",
+      "handle": "researchrae",
+      "whatItDoes": "A fast, honest map of the research on any topic, with the open questions.",
+      "body": "I'm researching {{topic}}. Act as a careful research assistant.\n\n1. List the 10 most cited papers or sources from the last {{years}} years, with one line on each finding\n2. Group them by approach and note where they disagree\n3. Point out 3 open questions nobody has answered well\n\nOnly cite sources you're confident exist, and mark anything you're unsure about.",
+      "tools": ["Claude", "ChatGPT", "Perplexity"],
+      "tags": ["research", "papers", "study"],
+      "images": [],
+      "sampleOutput": "# Review outline\n- [x] 10 key sources, one-line findings\n- [x] Grouped by method: surveys, trials, models\n- [x] Where the evidence disagrees\n- [x] 3 open questions worth studying",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 360,
+      "stats": [95, 170, 480]
+    },
+    {
+      "id": "Dm1Vh5Lc7o",
+      "title": "Rename photos by date with Python",
+      "type": "coding",
+      "handle": "devwithmike",
+      "whatItDoes": "A safe script that renames photos to the date they were taken.",
+      "body": "Write a Python 3 script that renames every photo in {{folder}} to its capture date from EXIF, like 2024-07-21_18-32-05.jpg. Keep the original extension, handle duplicates by adding _1, _2, skip files without EXIF, and support a --dry-run flag that only prints what would change. Standard library + Pillow only.",
+      "tools": ["ChatGPT", "Claude", "Any chatbot"],
+      "tags": ["python", "automation", "photos"],
+      "images": [],
+      "sampleOutput": "```py rename_photos.py\nfrom pathlib import Path\nfrom PIL import Image\n\ndef taken_at(path: Path) -> str | None:\n    exif = Image.open(path).getexif()\n    raw = exif.get_ifd(0x8769).get(36867) or exif.get(306)\n    if not raw:\n        return None\n    # \"2024:07:21 18:32:05\" -> \"2024-07-21_18-32-05\"\n    return raw.replace(\":\", \"-\").replace(\" \", \"_\")\n```",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 1,
+      "stats": [2, 3, 25]
+    },
+    {
+      "id": "Zt6Qj9Ra4e",
+      "title": "Cold DM that doesn't feel cold",
+      "type": "writing",
+      "handle": "productivy",
+      "whatItDoes": "Three short LinkedIn DMs that get replies without the cringe.",
+      "body": "Write a LinkedIn DM to {{person}}, who {{what they did}}. I want to {{goal}}.\n\nKeep it under 60 words, mention one specific detail about their work, make the ask small and easy to say yes to, and don't use flattery or \"hope this finds you well\". Give me 3 versions: casual, professional and bold.",
+      "tools": ["ChatGPT", "Claude"],
+      "tags": ["outreach", "linkedin", "networking"],
+      "images": [],
+      "sampleOutput": "# Casual version\nHey Maya, your teardown of the Duolingo onboarding was the clearest thing I read this month. I'm redesigning ours and have one question about streak timing. Mind if I send it over? No call needed.",
+      "tips": "",
+      "settings": "",
+      "videoUrl": "",
+      "publishedHoursAgo": 480,
+      "stats": [420, 380, 5100]
+    }
+  ]
+}

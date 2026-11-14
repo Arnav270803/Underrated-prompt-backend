@@ -45,9 +45,11 @@ export function createModerationService({ db, storage, clock }: Deps) {
               excludeId: prompt.id,
             }),
           )
+          // Every published prompt counts here, including ones the publisher hasn't put out yet.
           const cards = await loadCards(
             db,
             similar.map((s) => s.id),
+            { live: false },
           )
           const submission = await toSubmission(
             prompt,

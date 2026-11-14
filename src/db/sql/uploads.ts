@@ -37,16 +37,3 @@ export async function markUploadsAttached(q: Queryable, ids: string[], userId: s
   )
   return rows.map((r) => r.id)
 }
-
-export async function unattachedUploadsBefore(q: Queryable, before: Date, limit: number): Promise<UploadRow[]> {
-  const { rows } = await q.query<UploadRow>(
-    `SELECT * FROM uploads WHERE status = 'issued' AND created_at < $1 ORDER BY created_at LIMIT $2`,
-    [before, limit],
-  )
-  return rows
-}
-
-export async function markUploadsDeleted(q: Queryable, ids: string[]): Promise<void> {
-  if (!ids.length) return
-  await q.query(`UPDATE uploads SET status = 'deleted' WHERE id = ANY($1::text[])`, [ids])
-}

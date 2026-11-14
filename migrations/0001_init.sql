@@ -43,6 +43,8 @@ CREATE TABLE prompts (
   updated_at timestamptz NOT NULL DEFAULT now(),
   submitted_at timestamptz NOT NULL DEFAULT now(),
   published_at timestamptz,
+  -- Set by the publisher once the prompt's images and page are out; only live prompts appear in lists.
+  live_at timestamptz,
   removed_at timestamptz
 );
 -- The same prompt text can't be waiting or live twice.

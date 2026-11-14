@@ -36,18 +36,23 @@ const SELECT = `
   JOIN users u ON u.id = p.author_id
   WHERE p.status = 'published'`
 
-/** Published cards, all of them or just `ids`. */
-export async function loadCards(q: Queryable, ids?: string[]): Promise<CardRow[]> {
+/**
+ * Published cards, all of them or just `ids`. `live` (the default) leaves out prompts the publisher hasn't
+ * put out yet, so public files never show a card whose images aren't there.
+ */
+export async function loadCards(q: Queryable, ids?: string[], options: { live?: boolean } = {}): Promise<CardRow[]> {
   if (ids && !ids.length) return []
+  const live = options.live === false ? '' : ' AND p.live_at IS NOT NULL'
   const { rows } = ids
-    ? await q.query<CardRow>(`${SELECT} AND p.id = ANY($1::text[]) ORDER BY p.published_at DESC, p.id`, [ids])
-    : await q.query<CardRow>(`${SELECT} ORDER BY p.published_at DESC, p.id`)
+    ? await q.query<CardRow>(`${SELECT}${live} AND p.id = ANY($1::text[]) ORDER BY p.published_at DESC, p.id`, [ids])
+    : await q.query<CardRow>(`${SELECT}${live} ORDER BY p.published_at DESC, p.id`)
   return rows
 }
 
 export async function loadCardsByAuthor(q: Queryable, authorId: string): Promise<CardRow[]> {
-  const { rows } = await q.query<CardRow>(`${SELECT} AND p.author_id = $1 ORDER BY p.published_at DESC, p.id`, [
-    authorId,
-  ])
+  const { rows } = await q.query<CardRow>(
+    `${SELECT} AND p.live_at IS NOT NULL AND p.author_id = $1 ORDER BY p.published_at DESC, p.id`,
+    [authorId],
+  )
   return rows
 }

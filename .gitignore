@@ -2,6 +2,7 @@ node_modules
 dist
 cdk.out
 .data
+.deploy
 .env
 .env.*
 !.env.example

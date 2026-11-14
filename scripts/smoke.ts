@@ -1,0 +1,184 @@
+/**
+ * End-to-end smoke test over HTTP, against the local backend or a deployed site:
+ *
+ *   npm run smoke                                   local dev server (http://localhost:8787)
+ *   npm run smoke -- --base https://example.com     a deployed site (signed-in steps need SMOKE_TOKEN
+ *                                                   and SMOKE_ADMIN_TOKEN: ID tokens copied from the browser)
+ *
+ * It reads the public files, registers a browser, likes and copies, then signs in, creates a profile,
+ * uploads an image, submits a prompt, approves it, waits for the publisher, checks it's live everywhere,
+ * likes it, checks the counter, and finally removes it again.
+ */
+import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+
+const args = process.argv.slice(2)
+const flag = (name: string) => {
+  const i = args.indexOf(`--${name}`)
+  return i >= 0 ? args[i + 1] : undefined
+}
+const base = (flag('base') ?? 'http://localhost:8787').replace(/\/+$/, '')
+const local = /^http:\/\/(localhost|127\.0\.0\.1)/.test(base)
+const visitor = randomUUID()
+const UA = 'Mozilla/5.0 (smoke test) AppleWebKit/537.36 Chrome/142.0 Safari/537.36'
+
+let failures = 0
+const started = Date.now()
+
+function check(ok: boolean, label: string, detail?: unknown) {
+  console.log(`${ok ? '  ok ' : 'FAIL '} ${label}${!ok && detail !== undefined ? ` — ${JSON.stringify(detail)}` : ''}`)
+  if (!ok) failures++
+  return ok
+}
+
+async function call(method: string, path: string, options: { body?: unknown; token?: string } = {}) {
+  const headers: Record<string, string> = { 'x-visitor-id': visitor, 'user-agent': UA }
+  if (options.body !== undefined) headers['content-type'] = 'application/json'
+  if (options.token) headers.authorization = `Bearer ${options.token}`
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  })
+  const text = await res.text()
+  // biome-ignore lint/suspicious/noExplicitAny: reading arbitrary JSON replies
+  let json: any = null
+  try {
+    json = text ? JSON.parse(text) : null
+  } catch {
+    json = text
+  }
+  return { status: res.status, json }
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: public files are checked loosely here
+async function file(path: string): Promise<any> {
+  const res = await fetch(`${base}/${path}?t=${Date.now()}`)
+  return res.ok ? res.json() : null
+}
+
+async function waitFor<T>(label: string, probe: () => Promise<T | null | undefined | false>, seconds: number) {
+  const deadline = Date.now() + seconds * 1000
+  while (Date.now() < deadline) {
+    if (local) await call('POST', '/dev/publish')
+    const value = await probe()
+    if (value) return value
+    await new Promise((r) => setTimeout(r, local ? 500 : 5000))
+  }
+  check(false, `${label} (waited ${seconds}s)`)
+  return null
+}
+
+async function token(kind: 'creator' | 'admin'): Promise<string | undefined> {
+  if (!local) return process.env[kind === 'admin' ? 'SMOKE_ADMIN_TOKEN' : 'SMOKE_TOKEN']
+  const email = kind === 'admin' ? 'smoke-admin@example.com' : `smoke-${Date.now()}@example.com`
+  const res = await call('POST', '/dev-auth/sign-in', { body: { email, name: 'Smoke Test', admin: kind === 'admin' } })
+  return res.json?.idToken
+}
+
+console.log(`Smoke test against ${base}\n`)
+
+/* ---------------------------------------------------------------- reading */
+const health = await call('GET', '/api/health')
+check(health.status === 200 && health.json?.ok === true, 'API health')
+const site = await file('data/stats/site.json')
+check(typeof site?.visitors === 'number', 'site counters file', site)
+const feed = await file('data/feed/trending/all/1.json')
+check(Array.isArray(feed?.items) && feed.items.length > 0, 'trending feed has prompts', feed?.items?.length)
+const first = feed?.items?.[0]
+const page = first ? await file(`data/p/${first.id}.json`) : null
+check(page?.prompt?.id === first?.id, 'prompt page file')
+check(Array.isArray((await file('data/search/index.json'))?.items), 'search index')
+
+/* ---------------------------------------------------------------- anonymous */
+const beat = await call('POST', '/api/presence', { body: { viewed: first ? [first.id] : [] } })
+check(beat.status === 200 && typeof beat.json?.next === 'number', 'heartbeat', beat)
+if (first) {
+  check((await call('PUT', `/api/prompts/${first.id}/like`)).json?.liked === true, 'like')
+  check((await call('DELETE', `/api/prompts/${first.id}/like`)).json?.liked === false, 'unlike')
+  check((await call('POST', `/api/prompts/${first.id}/copy`)).status === 200, 'copy')
+}
+
+/* ---------------------------------------------------------------- creator and admin */
+const creator = await token('creator')
+const admin = await token('admin')
+if (!creator || !admin) {
+  console.log('\nSkipping the signed-in steps (set SMOKE_TOKEN and SMOKE_ADMIN_TOKEN to run them).')
+} else {
+  const me = await call('GET', '/api/me', { token: creator })
+  check(me.status === 200, 'signed in', me)
+  if (!me.json?.profile) {
+    const handle = `smoke${Date.now().toString(36)}`
+    const created = await call('POST', '/api/me', { token: creator, body: { handle, displayName: 'Smoke Test' } })
+    check(created.status === 201, 'profile created', created.json)
+  }
+
+  const slot = await call('POST', '/api/uploads', { token: creator })
+  check(slot.status === 201, 'upload slot', slot.json)
+  const image = new Uint8Array(
+    await readFile(new URL('../src/dev/seed/images/cinematic-portrait.webp', import.meta.url)),
+  )
+  for (const size of ['full', 'thumb'] as const) {
+    const target = slot.json[size]
+    const form = new FormData()
+    for (const [key, value] of Object.entries(target.fields as Record<string, string>)) form.append(key, value)
+    form.append('file', new Blob([image], { type: 'image/webp' }), `${size}.webp`)
+    const url = target.url.startsWith('http') ? target.url : `${base}${target.url}`
+    const res = await fetch(url, { method: 'POST', body: form })
+    check(res.status === 204 || res.status === 201 || res.status === 200, `upload ${size} image`, res.status)
+  }
+
+  const submitted = await call('POST', '/api/prompts', {
+    token: creator,
+    body: {
+      title: `Smoke test prompt ${new Date().toISOString()}`,
+      body: `Smoke test ${randomUUID()}: describe {{thing}} in exactly three vivid sentences for a curious reader.`,
+      type: 'writing',
+      whatItDoes: 'Checks that the whole publishing pipeline works.',
+      tools: ['ChatGPT'],
+      tags: ['smoke-test'],
+      images: [{ uploadId: slot.json.uploadId, role: 'result', alt: 'smoke test image' }],
+    },
+  })
+  check(submitted.status === 201 && submitted.json?.status === 'pending', 'prompt submitted', submitted.json)
+  const id = submitted.json?.id as string
+
+  const queue = await call('GET', '/api/admin/queue', { token: admin })
+  check(
+    queue.json?.items?.some((i: { submission: { id: string } }) => i.submission.id === id),
+    'in the review queue',
+  )
+  check((await call('POST', `/api/admin/prompts/${id}/approve`, { token: admin })).status === 200, 'approved')
+
+  const live = await waitFor('published', async () => await file(`data/p/${id}.json`), local ? 30 : 180)
+  if (check(Boolean(live), 'prompt page published')) {
+    const imageUrl = live.prompt.images[0]?.url
+    check(Boolean(imageUrl) && (await fetch(`${base}${imageUrl}`)).ok, 'image is public', imageUrl)
+    const inFeed = await waitFor(
+      'in the New feed',
+      async () => (await file('data/feed/new/all/1.json'))?.items?.some((c: { id: string }) => c.id === id),
+      local ? 30 : 360,
+    )
+    check(Boolean(inFeed), 'in the New feed')
+    await call('PUT', `/api/prompts/${id}/like`)
+    const counted = await waitFor(
+      'like counted',
+      async () => (await file('data/stats/prompts.json'))?.prompts?.[id]?.[0] === 1,
+      local ? 30 : 180,
+    )
+    check(Boolean(counted), 'like shows in the counters file')
+  }
+
+  const removed = await call('POST', `/api/admin/prompts/${id}/remove`, {
+    token: admin,
+    body: { reason: 'Smoke test clean-up' },
+  })
+  check(removed.status === 200, 'removed again')
+  const gone = await waitFor('page deleted', async () => !(await file(`data/p/${id}.json`)), local ? 30 : 180)
+  check(Boolean(gone), 'prompt page deleted')
+}
+
+console.log(
+  `\n${failures ? `${failures} check(s) failed` : 'All checks passed'} in ${((Date.now() - started) / 1000).toFixed(1)}s`,
+)
+process.exit(failures ? 1 : 0)

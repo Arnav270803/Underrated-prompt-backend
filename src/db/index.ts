@@ -13,7 +13,12 @@ export async function createDb(config: Config, logger?: Logger): Promise<Db> {
   }
 
   if (config.DATABASE_URL) {
-    return createPostgresDb({ connectionString: config.DATABASE_URL, max: config.DB_POOL_MAX, logger })
+    return createPostgresDb({
+      connectionString: config.DATABASE_URL,
+      max: config.DB_POOL_MAX,
+      statementTimeoutMs: config.DB_STATEMENT_TIMEOUT_MS,
+      logger,
+    })
   }
 
   if (!config.DB_HOST) throw new Error('DB_HOST or DATABASE_URL is required when DB_MODE=postgres')
@@ -39,6 +44,7 @@ export async function createDb(config: Config, logger?: Logger): Promise<Db> {
     password,
     ssl: true,
     max: config.DB_POOL_MAX,
+    statementTimeoutMs: config.DB_STATEMENT_TIMEOUT_MS,
     logger,
   })
 }

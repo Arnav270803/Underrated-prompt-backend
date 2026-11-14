@@ -1,20 +1,27 @@
 import type { PromptType } from '../../contract/catalog'
 import { heartbeatInterval, PRESENCE, RANKING } from '../../core/limits'
 import type { RankInput } from '../../core/ranking'
+import type { RelatedItem } from '../../core/related'
 import { utcDay } from '../../core/time'
 import type { Queryable } from '../types'
 
 /* ---------------------------------------------------------------- counting */
 
 /**
- * Adds up every waiting tally into the counters, the hourly and daily tables and the visitor total, and
- * deletes them, all in one statement. Exactly the rows that were deleted get counted, even while new
- * likes keep arriving.
+ * Adds up waiting tallies (oldest first, at most `limit`) into the counters, the hourly and daily tables
+ * and the visitor total, and deletes them, all in one statement. Exactly the rows that were deleted get
+ * counted, even while new likes keep arriving. The limit keeps each run short after an outage; the rest is
+ * counted by the next runs.
  */
-export async function countTallies(q: Queryable, now: Date): Promise<{ tallies: number; prompts: number }> {
+export async function countTallies(
+  q: Queryable,
+  now: Date,
+  limit = 250_000,
+): Promise<{ tallies: number; prompts: number }> {
   const { rows } = await q.query<{ tallies: number; prompts: number }>(
     `WITH moved AS (
-       DELETE FROM tallies RETURNING prompt_id, kind, delta, created_at
+       DELETE FROM tallies WHERE id IN (SELECT id FROM tallies ORDER BY id LIMIT $2)
+       RETURNING prompt_id, kind, delta, created_at
      ),
      live_moved AS (
        SELECT m.* FROM moved m JOIN prompts p ON p.id = m.prompt_id
@@ -63,7 +70,7 @@ export async function countTallies(q: Queryable, now: Date): Promise<{ tallies: 
        RETURNING 1
      )
      SELECT (SELECT count(*) FROM moved)::int AS tallies, (SELECT count(*) FROM totals)::int AS prompts`,
-    [now],
+    [now, limit],
   )
   return rows[0] ?? { tallies: 0, prompts: 0 }
 }
@@ -90,15 +97,24 @@ export async function refreshLive(
   return { visitors: rows[0]?.visitors ?? 0, live, interval: next }
 }
 
-/** Re-derives like counters from the likes table (the source of truth). Run in a repeatable-read transaction. */
+/**
+ * Re-derives like counters from the likes table (the source of truth), minus like tallies still waiting to
+ * be counted (those are added by the next runs). Run it in a repeatable-read transaction, so both tables are
+ * read at the same moment.
+ */
 export async function reconcileLikes(q: Queryable): Promise<number> {
   const { rowCount } = await q.query(
-    `UPDATE prompt_stats ps SET likes = sub.n
-     FROM (
-       SELECT s.prompt_id, (SELECT count(*)::int FROM likes l WHERE l.prompt_id = s.prompt_id AND l.counted) AS n
+    `WITH truth AS (
+       SELECT s.prompt_id, COALESCE(l.n, 0) - COALESCE(t.pending, 0) AS likes
        FROM prompt_stats s
-     ) sub
-     WHERE ps.prompt_id = sub.prompt_id AND ps.likes <> sub.n`,
+       LEFT JOIN (SELECT prompt_id, count(*)::int AS n FROM likes WHERE counted GROUP BY prompt_id) l
+         ON l.prompt_id = s.prompt_id
+       LEFT JOIN (SELECT prompt_id, sum(delta)::int AS pending FROM tallies WHERE kind = 'like' GROUP BY prompt_id) t
+         ON t.prompt_id = s.prompt_id
+     )
+     UPDATE prompt_stats ps SET likes = truth.likes
+     FROM truth
+     WHERE ps.prompt_id = truth.prompt_id AND ps.likes <> truth.likes`,
   )
   return rowCount
 }
@@ -140,8 +156,13 @@ export async function readOutbox(q: Queryable, limit: number): Promise<OutboxEve
   return rows
 }
 
-export async function deleteOutboxUpTo(q: Queryable, maxId: string): Promise<void> {
-  await q.query('DELETE FROM outbox WHERE id <= $1::bigint', [maxId])
+/**
+ * Deletes exactly the events that were processed. (Not "everything up to the last ID": an event can commit
+ * after one with a higher ID, and it must not be lost.)
+ */
+export async function deleteOutboxEvents(q: Queryable, ids: string[]): Promise<void> {
+  if (!ids.length) return
+  await q.query('DELETE FROM outbox WHERE id = ANY($1::bigint[])', [ids])
 }
 
 /* ---------------------------------------------------------------- ranking inputs */
@@ -183,7 +204,7 @@ export async function rankInputs(q: Queryable, now: Date): Promise<RankInput[]> 
        WHERE hour > $2::timestamptz - interval '24 hours'
        GROUP BY prompt_id
      ) h ON h.prompt_id = p.id
-     WHERE p.status = 'published'`,
+     WHERE p.status = 'published' AND p.live_at IS NOT NULL`,
     [utcDay(now), now, RANKING.copyWeight, RANKING.trendingDayDecay, RANKING.trendingDays],
   )
   return rows.map((r) => ({
@@ -206,7 +227,7 @@ export async function allPromptStats(
   const { rows } = await q.query<{ id: string; likes: number; copies: number; views: number }>(
     `SELECT p.id, COALESCE(s.likes, 0) AS likes, COALESCE(s.copies, 0) AS copies, COALESCE(s.views, 0) AS views
      FROM prompts p LEFT JOIN prompt_stats s ON s.prompt_id = p.id
-     WHERE p.status = 'published'
+     WHERE p.status = 'published' AND p.live_at IS NOT NULL
      ORDER BY p.id`,
   )
   return rows
@@ -214,31 +235,28 @@ export async function allPromptStats(
 
 /* ---------------------------------------------------------------- related prompts */
 
-/** Up to `limit` related prompts per source: same type, shared tags, then popularity. */
-export async function computeRelated(q: Queryable, sourceIds: string[], limit: number): Promise<Map<string, string[]>> {
-  const result = new Map<string, string[]>(sourceIds.map((id) => [id, []]))
-  if (!sourceIds.length) return result
-  const { rows } = await q.query<{ source_id: string; related_id: string }>(
-    `SELECT s.id AS source_id, r.id AS related_id
-     FROM prompts s
-     CROSS JOIN LATERAL (
-       SELECT o.id,
-              (CASE WHEN o.type = s.type THEN 2 ELSE 0 END)
-              + 1.5 * cardinality(ARRAY(SELECT unnest(o.tags) INTERSECT SELECT unnest(s.tags)))
-              + ln(1 + COALESCE(st.likes, 0) + 2 * COALESCE(st.copies, 0)) / 3 AS score,
-              o.published_at
-       FROM prompts o
-       LEFT JOIN prompt_stats st ON st.prompt_id = o.id
-       WHERE o.status = 'published' AND o.id <> s.id AND (o.type = s.type OR o.tags && s.tags)
-       ORDER BY score DESC, o.published_at DESC, o.id
-       LIMIT $2
-     ) r
-     WHERE s.id = ANY($1::text[])
-     ORDER BY s.id, r.score DESC, r.published_at DESC, r.id`,
-    [sourceIds, limit],
+/** What "More like this" is computed from: every live prompt's type, tags and counts. */
+export async function relatedCorpus(q: Queryable): Promise<RelatedItem[]> {
+  const { rows } = await q.query<{
+    id: string
+    type: string
+    tags: string[]
+    published_at: Date
+    likes: number
+    copies: number
+  }>(
+    `SELECT p.id, p.type, p.tags, p.published_at, COALESCE(s.likes, 0) AS likes, COALESCE(s.copies, 0) AS copies
+     FROM prompts p LEFT JOIN prompt_stats s ON s.prompt_id = p.id
+     WHERE p.status = 'published' AND p.live_at IS NOT NULL`,
   )
-  for (const row of rows) result.get(row.source_id)?.push(row.related_id)
-  return result
+  return rows.map((r) => ({
+    id: r.id,
+    type: r.type,
+    tags: r.tags,
+    publishedAt: r.published_at.getTime(),
+    likes: r.likes,
+    copies: r.copies,
+  }))
 }
 
 export async function getRelated(q: Queryable, ids: string[]): Promise<Map<string, string[]>> {
@@ -265,27 +283,18 @@ export async function promptsReferencing(q: Queryable, ids: string[]): Promise<s
   if (!ids.length) return []
   const { rows } = await q.query<{ prompt_id: string }>(
     `SELECT r.prompt_id FROM prompt_related r JOIN prompts p ON p.id = r.prompt_id
-     WHERE r.related_ids && $1::text[] AND p.status = 'published'`,
+     WHERE r.related_ids && $1::text[] AND p.status = 'published' AND p.live_at IS NOT NULL`,
     [ids],
   )
   return rows.map((r) => r.prompt_id)
 }
 
-export async function topPromptIds(q: Queryable, limit: number): Promise<string[]> {
-  const { rows } = await q.query<{ id: string }>(
-    `SELECT p.id FROM prompts p LEFT JOIN prompt_stats s ON s.prompt_id = p.id
-     WHERE p.status = 'published'
-     ORDER BY COALESCE(s.likes, 0) + 2 * COALESCE(s.copies, 0) DESC, p.published_at DESC
-     LIMIT $1`,
-    [limit],
-  )
-  return rows.map((r) => r.id)
-}
-
 /* ---------------------------------------------------------------- what exists */
 
 export async function publishedPromptIds(q: Queryable): Promise<string[]> {
-  const { rows } = await q.query<{ id: string }>(`SELECT id FROM prompts WHERE status = 'published' ORDER BY id`)
+  const { rows } = await q.query<{ id: string }>(
+    `SELECT id FROM prompts WHERE status = 'published' AND live_at IS NOT NULL ORDER BY id`,
+  )
   return rows.map((r) => r.id)
 }
 
@@ -304,7 +313,8 @@ export async function creatorsById(q: Queryable, ids: string[]): Promise<Creator
   if (!ids.length) return []
   const { rows } = await q.query<CreatorRow>(
     `SELECT u.id, u.handle, u.display_name, u.bio, u.links, u.created_at,
-            (SELECT max(p.published_at) FROM prompts p WHERE p.author_id = u.id AND p.status = 'published') AS last_published
+            (SELECT max(p.published_at) FROM prompts p
+             WHERE p.author_id = u.id AND p.status = 'published' AND p.live_at IS NOT NULL) AS last_published
      FROM users u WHERE u.id = ANY($1::uuid[])`,
     [ids],
   )
@@ -313,7 +323,7 @@ export async function creatorsById(q: Queryable, ids: string[]): Promise<Creator
 
 export async function creatorIdsWithPublished(q: Queryable): Promise<string[]> {
   const { rows } = await q.query<{ author_id: string }>(
-    `SELECT DISTINCT author_id FROM prompts WHERE status = 'published'`,
+    `SELECT DISTINCT author_id FROM prompts WHERE status = 'published' AND live_at IS NOT NULL`,
   )
   return rows.map((r) => r.author_id)
 }
@@ -332,11 +342,12 @@ export async function sitemapEntries(q: Queryable): Promise<{
   creators: Array<{ handle: string; last_published: Date }>
 }> {
   const prompts = await q.query<{ id: string; slug: string; published_at: Date }>(
-    `SELECT id, slug, published_at FROM prompts WHERE status = 'published' ORDER BY published_at DESC, id`,
+    `SELECT id, slug, published_at FROM prompts
+     WHERE status = 'published' AND live_at IS NOT NULL ORDER BY published_at DESC, id`,
   )
   const creators = await q.query<{ handle: string; last_published: Date }>(
     `SELECT u.handle, max(p.published_at) AS last_published
-     FROM users u JOIN prompts p ON p.author_id = u.id AND p.status = 'published'
+     FROM users u JOIN prompts p ON p.author_id = u.id AND p.status = 'published' AND p.live_at IS NOT NULL
      GROUP BY u.handle ORDER BY u.handle`,
   )
   return { prompts: prompts.rows, creators: creators.rows }
@@ -354,19 +365,78 @@ export async function loadPublishedFiles(q: Queryable): Promise<Map<string, stri
   return new Map(rows.map((r) => [r.key, r.hash]))
 }
 
-export async function recordPublishedFile(q: Queryable, key: string, hash: string, now: Date): Promise<void> {
+export async function recordPublishedFiles(
+  q: Queryable,
+  entries: Array<{ key: string; hash: string }>,
+  now: Date,
+): Promise<void> {
+  if (!entries.length) return
   await q.query(
-    `INSERT INTO published_files (key, hash, updated_at) VALUES ($1, $2, $3)
+    `INSERT INTO published_files (key, hash, updated_at)
+     SELECT k, h, $3 FROM unnest($1::text[], $2::text[]) AS t(k, h)
      ON CONFLICT (key) DO UPDATE SET hash = EXCLUDED.hash, updated_at = EXCLUDED.updated_at`,
-    [key, hash, now],
+    [entries.map((e) => e.key), entries.map((e) => e.hash), now],
   )
 }
 
-export async function forgetPublishedFile(q: Queryable, key: string): Promise<void> {
-  await q.query('DELETE FROM published_files WHERE key = $1', [key])
+export async function forgetPublishedFiles(q: Queryable, keys: string[]): Promise<void> {
+  if (!keys.length) return
+  await q.query('DELETE FROM published_files WHERE key = ANY($1::text[])', [keys])
+}
+
+/* ---------------------------------------------------------------- publisher bookkeeping */
+
+/** The next batch of published prompt IDs after `cursor`, for the weekly rebuild. */
+export async function publishedIdsAfter(q: Queryable, cursor: string, limit: number): Promise<string[]> {
+  const { rows } = await q.query<{ id: string }>(
+    `SELECT id FROM prompts WHERE status = 'published' AND live_at IS NOT NULL AND id > $1 ORDER BY id LIMIT $2`,
+    [cursor, limit],
+  )
+  return rows.map((r) => r.id)
+}
+
+/** Every public image that should exist: images of published prompts that were copied out. */
+export async function publishedImageRefs(q: Queryable): Promise<Array<{ prompt_id: string; id: string }>> {
+  const { rows } = await q.query<{ prompt_id: string; id: string }>(
+    `SELECT i.prompt_id, i.id FROM prompt_images i JOIN prompts p ON p.id = i.prompt_id
+     WHERE p.status = 'published' AND p.live_at IS NOT NULL AND i.published_at IS NOT NULL`,
+  )
+  return rows
+}
+
+export async function deleteImageRows(q: Queryable, ids: string[]): Promise<void> {
+  if (!ids.length) return
+  await q.query('DELETE FROM prompt_images WHERE id = ANY($1::text[])', [ids])
+}
+
+export async function publishedIdsByAuthor(q: Queryable, authorId: string): Promise<string[]> {
+  const { rows } = await q.query<{ id: string }>(
+    `SELECT id FROM prompts WHERE author_id = $1 AND status = 'published' AND live_at IS NOT NULL ORDER BY id`,
+    [authorId],
+  )
+  return rows.map((r) => r.id)
 }
 
 /* ---------------------------------------------------------------- clean-up */
+
+/**
+ * Upload slots never attached to a prompt, older than `before`: marked deleted first (so a submission can no
+ * longer claim them), then their files can go. Returns the files to delete.
+ */
+export async function retireStaleUploads(
+  q: Queryable,
+  before: Date,
+  limit: number,
+): Promise<Array<{ full_key: string; thumb_key: string }>> {
+  const { rows } = await q.query<{ full_key: string; thumb_key: string }>(
+    `UPDATE uploads SET status = 'deleted'
+     WHERE id IN (SELECT id FROM uploads WHERE status = 'issued' AND created_at < $1 ORDER BY created_at LIMIT $2)
+       AND status = 'issued'
+     RETURNING full_key, thumb_key`,
+    [before, limit],
+  )
+  return rows
+}
 
 export async function deleteSeenBefore(q: Queryable, day: string): Promise<number> {
   const { rowCount } = await q.query('DELETE FROM seen_today WHERE day < $1::date', [day])

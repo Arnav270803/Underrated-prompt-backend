@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises'
 import type { Db, Isolation, Queryable, QueryResult } from './types'
 
 /**
@@ -41,6 +42,8 @@ const DATE = 1082
 const NUMERIC = 1700
 
 export async function createPgliteDb(options: { dataDir?: string } = {}): Promise<Db> {
+  // PGlite creates only the last folder of the path itself.
+  if (options.dataDir) await mkdir(options.dataDir, { recursive: true })
   const { PGlite } = await import('@electric-sql/pglite')
   const { pg_trgm } = await import('@electric-sql/pglite/contrib/pg_trgm')
   const pg = await PGlite.create({

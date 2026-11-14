@@ -50,6 +50,8 @@ export const PUBLISHER = {
   relatedSlices: 24,
   hourlyStatsKeepDays: 8,
   outboxBatch: 500,
+  /** Tally rows counted per run at most, so a run stays short even after an outage. */
+  tallyBatch: 250_000,
 } as const
 
 export const RANKING = {

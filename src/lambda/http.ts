@@ -1,0 +1,27 @@
+/** Shared setup for the two HTTP Lambdas (engage and api). Runs once per Lambda copy, at cold start. */
+import { handle } from '@hono/aws-lambda'
+import { loadConfig } from '../config'
+import { createDb } from '../db'
+import { createApp } from '../http/app'
+import { apiGatewayAuth } from '../http/auth'
+import { createLogger } from '../log'
+import { createServices } from '../services'
+import { createStorage } from '../storage'
+
+export async function createHttpHandler(surface: 'engage' | 'api') {
+  const config = loadConfig()
+  const log = createLogger(config.LOG_LEVEL, { fn: surface })
+  // Connects lazily: the first query opens the one connection this copy keeps.
+  const db = await createDb(config, log)
+  const storage = await createStorage(config)
+  const services = createServices({ db, storage, config, clock: () => new Date(), log })
+  const app = createApp({
+    surface,
+    services,
+    config,
+    log,
+    socketIp: (c) => (c.env as { requestContext?: { http?: { sourceIp?: string } } })?.requestContext?.http?.sourceIp,
+    authenticate: apiGatewayAuth(config.ADMIN_GROUP),
+  })
+  return handle(app)
+}

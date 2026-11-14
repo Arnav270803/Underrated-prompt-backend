@@ -21,6 +21,8 @@ const schema = z.object({
   DB_USER: z.string().default('app'),
   DB_IAM_AUTH: bool,
   DB_POOL_MAX: z.coerce.number().int().min(1).default(1),
+  /** Overrides the role's 5-second statement limit (the publisher's bigger queries). */
+  DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
   AWS_REGION: z.string().default('us-east-1'),
   MIGRATIONS_DIR: z.string().optional(),
 
@@ -50,6 +52,8 @@ const schema = z.object({
   API_ID: z.string().optional(),
   API_STAGE: z.string().default('$default'),
   DISTRIBUTION_ID: z.string().optional(),
+  /** The API's normal throttles, which the kill switch sets to 0 and `restore` puts back (JSON). */
+  API_THROTTLES: z.string().optional(),
 
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
 })

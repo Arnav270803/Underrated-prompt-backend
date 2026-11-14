@@ -84,9 +84,12 @@ export function createProfileService({ db, clock }: Deps) {
             handleChangedAt: handleChanged ? now : user.handle_changed_at,
             now,
           })
-          const nameChanged = handleChanged || input.displayName !== user.display_name
-          if (nameChanged && (await countPublishedByAuthor(q, user.id)) > 0) {
-            await insertOutbox(q, 'author', user.id, { oldHandle: user.handle })
+          // Cards show the handle and name, so those changes rewrite every page with this creator's cards;
+          // a new bio or links only rewrites their profile page.
+          const cards = handleChanged || input.displayName !== user.display_name
+          const changed = cards || input.bio !== user.bio || input.links.join('\n') !== user.links.join('\n')
+          if (changed && (await countPublishedByAuthor(q, user.id)) > 0) {
+            await insertOutbox(q, 'author', user.id, { oldHandle: user.handle, cards })
           }
           return toProfile(updated)
         })

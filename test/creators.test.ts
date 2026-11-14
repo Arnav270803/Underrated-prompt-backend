@@ -82,11 +82,18 @@ describe('profile', () => {
     await t.publish({}, 'eli')
     const token = await t.creator('eli')
     await t.db.query('DELETE FROM outbox')
-    await t.request('PATCH', '/api/me', { token, body: { handle: 'eli', displayName: 'Eli Renamed' } })
-    const { rows } = await t.db.query<{ kind: string; payload: { oldHandle: string } }>(
-      'SELECT kind, payload FROM outbox',
-    )
-    expect(rows).toEqual([{ kind: 'author', payload: { oldHandle: 'eli' } }])
+    const patch = (body: object) => t.request('PATCH', '/api/me', { token, body: { handle: 'eli', ...body } })
+    const outbox = async () => {
+      const { rows } = await t.db.query<{ kind: string; payload: object }>('SELECT kind, payload FROM outbox')
+      await t.db.query('DELETE FROM outbox')
+      return rows
+    }
+    await patch({ displayName: 'Eli Renamed' })
+    expect(await outbox()).toEqual([{ kind: 'author', payload: { oldHandle: 'eli', cards: true } }])
+    await patch({ displayName: 'Eli Renamed', bio: 'Now with a bio' })
+    expect(await outbox()).toEqual([{ kind: 'author', payload: { oldHandle: 'eli', cards: false } }])
+    await patch({ displayName: 'Eli Renamed', bio: 'Now with a bio' })
+    expect(await outbox()).toEqual([])
   })
 })
 

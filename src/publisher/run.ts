@@ -1,0 +1,547 @@
+/**
+ * The publisher: turns the database into the files the site reads. It runs once a minute.
+ *
+ *   every run     add up the tallies → the two stats files; apply content changes from the outbox
+ *   every 5 min   rankings: feeds and trending (also straight after any content change)
+ *   hourly        a 24th of the "More like this" lists, the sitemap, clean-up
+ *   daily         like counters re-checked against the likes table, yesterday's view marks cleared, the digest
+ *   weekly        every prompt page rebuilt (in batches across runs), then files that shouldn't exist deleted
+ *
+ * Outbox events are deleted only after their files are written, so a run that fails halfway is redone by the
+ * next one. Every file is a pure function of the database, and unchanged files are never rewritten.
+ */
+import { SORT_KEYS, TREND_WINDOWS, TYPE_FILTERS } from '../contract/catalog'
+import { FILE_PATHS } from '../contract/files'
+import { FEED_LIMITS } from '../contract/limits'
+import type { Card } from '../contract/schemas'
+import { randomId } from '../core/ids'
+import { PUBLISHER, UPLOADS } from '../core/limits'
+import { mapLimit } from '../core/pool'
+import { sortIds, windowOrder } from '../core/ranking'
+import { RelatedIndex } from '../core/related'
+import { addMs, DAY, HOUR, MINUTE, SECOND, utcDay, utcHour } from '../core/time'
+import { loadCards, loadCardsByAuthor } from '../db/sql/cards'
+import { imagesForPrompts, markImagesPublished } from '../db/sql/images'
+import { getPrompt, markPromptLive } from '../db/sql/prompts'
+import {
+  allPromptStats,
+  countTallies,
+  creatorIdsWithPublished,
+  creatorsById,
+  deleteHourlyBefore,
+  deleteImageRows,
+  deleteOutboxEvents,
+  deleteSeenBefore,
+  getRelated,
+  loadPublishedFiles,
+  type OutboxEvent,
+  pendingCount,
+  promptsReferencing,
+  publishedIdsAfter,
+  publishedIdsByAuthor,
+  publishedImageRefs,
+  publishedPromptIds,
+  rankInputs,
+  readOutbox,
+  reconcileLikes,
+  refreshLive,
+  relatedCorpus,
+  retireStaleUploads,
+  saveRelated,
+  sitemapEntries,
+} from '../db/sql/publishing'
+import { deleteExpiredCounters } from '../db/sql/rate'
+import { acquireLease, getState, releaseLease, setState } from '../db/sql/state'
+import { countPublishedByAuthor, findUserByHandle } from '../db/sql/users'
+import type { Deps } from '../services/types'
+import { toCard, toDetail, toProfile } from '../services/views'
+import { CACHE } from '../storage'
+import { ogPage, sitemap } from './pages'
+import { FileWriter, type WriteStats } from './writer'
+
+export type PublisherTask = 'ranking' | 'hourly' | 'daily' | 'rebuild'
+
+export interface PublisherResult {
+  ran: boolean
+  ms: number
+  /** Tally rows added up in this run. */
+  tallies: number
+  visitors: number
+  live: number
+  /** Content changes applied (approvals, removals, profile edits). */
+  events: number
+  tasks: string[]
+  files: WriteStats
+  /** Milliseconds per step, for the run log. */
+  steps: Record<string, number>
+  /** The first few files written, for the run log. */
+  written: string[]
+  /** True while a weekly rebuild still has batches to go. */
+  rebuilding: boolean
+}
+
+interface RebuildState {
+  startedAt: string
+  cursor: string
+  done: boolean
+  completedAt?: string
+}
+
+const STATE = {
+  ranking: 'publisher:ranking',
+  hourly: 'publisher:hourly',
+  daily: 'publisher:daily',
+  rebuild: 'publisher:rebuild',
+} as const
+
+const CONCURRENCY = 8
+const DOC_BATCH = 200
+
+/** One publisher run. Returns `ran: false` if another run holds the lease. */
+export async function runPublisher(deps: Deps, options: { force?: PublisherTask[] } = {}): Promise<PublisherResult> {
+  const started = performance.now()
+  const now = deps.clock()
+  const owner = randomId(12)
+  if (!(await acquireLease(deps.db, 'publisher', owner, now, PUBLISHER.leaseSeconds))) {
+    deps.log.info('Another publisher run is in progress; skipped')
+    return {
+      ran: false,
+      ms: 0,
+      tallies: 0,
+      visitors: 0,
+      live: 0,
+      events: 0,
+      tasks: [],
+      files: { written: 0, unchanged: 0, deleted: 0, images: 0 },
+      steps: {},
+      written: [],
+      rebuilding: false,
+    }
+  }
+  try {
+    const result = await new Run(deps, now, options.force ?? []).execute()
+    return { ...result, ms: Math.round(performance.now() - started) }
+  } finally {
+    await releaseLease(deps.db, 'publisher', owner).catch((error) =>
+      deps.log.warn('Could not release the publisher lease', { error }),
+    )
+  }
+}
+
+class Run {
+  readonly tasks: string[] = []
+  /** What this run has to (re)write. */
+  readonly docs = new Set<string>()
+  readonly creators = new Set<string>()
+  readonly oldHandles = new Set<string>()
+  lists = false
+  search = false
+  sitemap = false
+  allCreators = false
+  sweep = false
+  feedKeys = new Set<string>()
+  nextRebuild: RebuildState | null = null
+  writer!: FileWriter
+  readonly steps: Record<string, number> = {}
+  #related: RelatedIndex | null = null
+
+  constructor(
+    readonly deps: Deps,
+    readonly now: Date,
+    readonly force: PublisherTask[],
+  ) {}
+
+  get db() {
+    return this.deps.db
+  }
+
+  get storage() {
+    return this.deps.storage
+  }
+
+  /** Times a step for the run log. */
+  async step<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    const started = performance.now()
+    try {
+      return await fn()
+    } finally {
+      this.steps[name] = Math.round((this.steps[name] ?? 0) + performance.now() - started)
+    }
+  }
+
+  /** The "More like this" index, loaded on first use (and again after a prompt goes live). */
+  async relatedIndex(): Promise<RelatedIndex> {
+    this.#related ??= new RelatedIndex(await relatedCorpus(this.db))
+    return this.#related
+  }
+
+  async execute(): Promise<Omit<PublisherResult, 'ms'>> {
+    const { db, now } = this
+    const daily = await this.isDue('daily')
+    const hourly = await this.isDue('hourly')
+    const ranking = await this.isDue('ranking')
+
+    // 1. Counting. Once a day the like counters are also re-derived from the likes table, in the same
+    //    snapshot as the counting, so a like arriving meanwhile is neither lost nor counted twice.
+    const counted = await this.step('count', () =>
+      daily
+        ? db.tx(
+            async (q) => {
+              const result = await countTallies(q, now, PUBLISHER.tallyBatch)
+              await reconcileLikes(q)
+              return result
+            },
+            { isolation: 'repeatable read' },
+          )
+        : countTallies(db, now, PUBLISHER.tallyBatch),
+    )
+    const site = await this.step('live', () => refreshLive(db, now))
+    this.writer = new FileWriter(db, this.storage, await this.step('load', () => loadPublishedFiles(db)), now)
+
+    // 2. Content changes, then the counters (which cover every live prompt, including any that just went live).
+    const events = await readOutbox(db, PUBLISHER.outboxBatch)
+    await this.step('events', async () => {
+      for (const event of events) await this.apply(event)
+    })
+    await this.step('stats', () => this.writeStats(site.visitors, site.live))
+
+    // 3. Weekly rebuild, one batch per run.
+    await this.rebuildStep()
+
+    // 4. Hourly work.
+    if (hourly) await this.step('hourly', () => this.hourly())
+
+    // 5. Rankings.
+    if (ranking || this.lists) await this.step('lists', () => this.writeLists())
+
+    // 6. Pages.
+    await this.step('pages', () => this.writeDocs())
+    await this.step('creators', () => this.writeCreators())
+    if (this.search) await this.step('search', () => this.writeSearch())
+    if (this.sitemap) await this.step('sitemap', () => this.writeSitemap())
+    if (this.sweep) await this.step('sweep', () => this.sweepOrphans())
+    await this.step('flush', () => this.writer.flush())
+
+    // 7. Done: forget the events, run the daily chores, remember what ran when.
+    await deleteOutboxEvents(
+      db,
+      events.map((e) => e.id),
+    )
+    if (daily) await this.daily()
+    if (this.tasks.includes('ranking')) await setState(db, STATE.ranking, { at: now.toISOString() }, now)
+    if (hourly) await setState(db, STATE.hourly, { hour: utcHour(now) }, now)
+    if (daily) await setState(db, STATE.daily, { day: utcDay(now) }, now)
+    if (this.nextRebuild) await setState(db, STATE.rebuild, this.nextRebuild, now)
+
+    return {
+      ran: true,
+      tallies: counted.tallies,
+      visitors: site.visitors,
+      live: site.live,
+      events: events.length,
+      tasks: this.tasks,
+      files: this.writer.stats,
+      steps: this.steps,
+      written: this.writer.writtenKeys.slice(0, 20),
+      rebuilding: Boolean(this.nextRebuild && !this.nextRebuild.done),
+    }
+  }
+
+  async isDue(task: Exclude<PublisherTask, 'rebuild'>): Promise<boolean> {
+    if (this.force.includes(task)) return true
+    if (task === 'ranking') {
+      const last = await getState<{ at: string }>(this.db, STATE.ranking)
+      // A little slack so a run that starts a few seconds early still counts as 5 minutes later.
+      return !last || this.now.getTime() - Date.parse(last.at) >= PUBLISHER.rankingEveryMinutes * MINUTE - 10 * SECOND
+    }
+    if (task === 'hourly') return (await getState<{ hour: string }>(this.db, STATE.hourly))?.hour !== utcHour(this.now)
+    return (await getState<{ day: string }>(this.db, STATE.daily))?.day !== utcDay(this.now)
+  }
+
+  /* ---------------------------------------------------------------- counters */
+
+  async writeStats(visitors: number, live: number) {
+    // Whoever reads the file is online, so Live is never shown as 0.
+    await this.writer.json(FILE_PATHS.siteStats, { visitors, live: Math.max(1, live) }, CACHE.stats)
+    const prompts: Record<string, [number, number, number]> = {}
+    for (const s of await allPromptStats(this.db)) prompts[s.id] = [s.likes, s.copies, s.views]
+    await this.writer.json(FILE_PATHS.promptStats, { prompts }, CACHE.stats)
+  }
+
+  /* ---------------------------------------------------------------- content changes */
+
+  async apply(event: OutboxEvent) {
+    if (event.kind === 'publish') return this.publish(event.ref)
+    if (event.kind === 'unpublish') return this.unpublish(event.ref)
+    const payload = event.payload as { oldHandle?: string; cards?: boolean }
+    return this.author(event.ref, payload)
+  }
+
+  /** An approval: copy the images out, then mark the prompt live so lists can show it. */
+  async publish(promptId: string) {
+    const prompt = await getPrompt(this.db, promptId)
+    if (prompt?.status !== 'published') return // removed again before this run got to it
+    const images = await imagesForPrompts(this.db, [promptId])
+    const copied: string[] = []
+    const missing: string[] = []
+    for (const image of images) {
+      const [full, thumb] = await Promise.all([
+        this.storage.headPrivate(image.full_key),
+        this.storage.headPrivate(image.thumb_key),
+      ])
+      if (!full || !thumb) {
+        missing.push(image.id)
+        continue
+      }
+      await this.writer.image(image.full_key, FILE_PATHS.image(promptId, image.id, 'full'))
+      await this.writer.image(image.thumb_key, FILE_PATHS.image(promptId, image.id, 'thumb'))
+      copied.push(image.id)
+    }
+    if (missing.length) {
+      // Can't happen in normal use (attached uploads are never cleaned up); published without them.
+      this.deps.log.error('Image files missing at publish; published without them', { promptId, images: missing })
+      await deleteImageRows(this.db, missing)
+    }
+    await markImagesPublished(this.db, copied, this.now)
+    await markPromptLive(this.db, promptId, this.now)
+    this.#related = null
+    this.docs.add(promptId)
+    this.creators.add(prompt.author_id)
+    this.lists = this.search = this.sitemap = true
+  }
+
+  /** A removal: delete its page, preview and images, and fix every list and page that showed it. */
+  async unpublish(promptId: string) {
+    const prompt = await getPrompt(this.db, promptId)
+    const imageKeys = new Set(this.writer.keys().filter((key) => key.startsWith(`img/${promptId}/`)))
+    for (const image of await imagesForPrompts(this.db, [promptId])) {
+      imageKeys.add(FILE_PATHS.image(promptId, image.id, 'full'))
+      imageKeys.add(FILE_PATHS.image(promptId, image.id, 'thumb'))
+    }
+    for (const key of imageKeys) await this.writer.delete(key)
+    this.writer.invalidate(`/img/${promptId}/*`)
+    await this.writer.delete(FILE_PATHS.prompt(promptId), { invalidate: true })
+    await this.writer.delete(FILE_PATHS.og(promptId), { invalidate: true })
+    if (prompt) this.creators.add(prompt.author_id)
+    this.lists = this.search = this.sitemap = true
+    // Pages whose "More like this" showed it get a new list now, so nothing links to a missing page.
+    await this.refreshRelated(await promptsReferencing(this.db, [promptId]))
+  }
+
+  /** A profile edit: the creator's page, and if the name or handle changed, every card of theirs. */
+  async author(userId: string, payload: { oldHandle?: string; cards?: boolean }) {
+    this.creators.add(userId)
+    const [user] = await creatorsById(this.db, [userId])
+    if (payload.oldHandle && payload.oldHandle !== user?.handle) {
+      this.oldHandles.add(payload.oldHandle)
+      this.sitemap = true
+    }
+    if (payload.cards === false) return
+    const ids = await publishedIdsByAuthor(this.db, userId)
+    for (const id of ids) this.docs.add(id)
+    for (const id of await promptsReferencing(this.db, ids)) this.docs.add(id)
+    this.lists = this.search = true
+  }
+
+  /** Recomputes "More like this" for `ids`; pages whose list changed get rewritten. */
+  async refreshRelated(ids: string[]) {
+    if (!ids.length) return
+    const index = await this.relatedIndex()
+    const saved = await getRelated(this.db, ids)
+    for (const id of ids) {
+      if (!index.has(id)) continue
+      const related = index.related(id, FEED_LIMITS.related)
+      if ((saved.get(id) ?? []).join(',') === related.join(',')) continue
+      await saveRelated(this.db, id, related, this.now)
+      this.docs.add(id)
+    }
+  }
+
+  /* ---------------------------------------------------------------- scheduled work */
+
+  async rebuildStep() {
+    const forced = this.force.includes('rebuild')
+    let state = await getState<RebuildState>(this.db, STATE.rebuild)
+    const stale = state?.done && this.now.getTime() - Date.parse(state.completedAt ?? '') >= 7 * DAY
+    if (!state || stale || forced) state = { startedAt: this.now.toISOString(), cursor: '', done: false }
+    if (state.done) return
+    this.tasks.push('rebuild')
+    const batch = await publishedIdsAfter(this.db, state.cursor, PUBLISHER.weeklyBatchSize)
+    for (const id of batch) this.docs.add(id)
+    if (batch.length < PUBLISHER.weeklyBatchSize) {
+      // Last batch: everything else, then delete what shouldn't exist.
+      this.allCreators = this.search = this.sitemap = this.lists = this.sweep = true
+      this.nextRebuild = { ...state, cursor: '', done: true, completedAt: this.now.toISOString() }
+    } else {
+      this.nextRebuild = { ...state, cursor: batch.at(-1)! }
+    }
+  }
+
+  async hourly() {
+    this.tasks.push('hourly')
+    const { db, now } = this
+    // "More like this": a different 24th of all prompts each hour, so every list is refreshed daily.
+    const ids = await publishedPromptIds(db)
+    const slice = now.getUTCHours() % PUBLISHER.relatedSlices
+    await this.refreshRelated(ids.filter((_, i) => i % PUBLISHER.relatedSlices === slice))
+    this.sitemap = true
+
+    await deleteExpiredCounters(db, now)
+    await deleteHourlyBefore(db, addMs(now, -PUBLISHER.hourlyStatsKeepDays * DAY))
+    const stale = await retireStaleUploads(db, addMs(now, -UPLOADS.unattachedHours * HOUR), 500)
+    await mapLimit(stale, CONCURRENCY, async (upload) => {
+      await this.storage.deletePrivate(upload.full_key)
+      await this.storage.deletePrivate(upload.thumb_key)
+    })
+  }
+
+  async daily() {
+    this.tasks.push('daily')
+    const day = utcDay(this.now)
+    await deleteSeenBefore(this.db, day)
+    // The "prompts waiting for review" note. The ops Lambda emails it (the publisher has no internet access).
+    const pending = await pendingCount(this.db)
+    if (pending > 0) {
+      await this.storage.putPrivate(`ops/digest/${day}.json`, JSON.stringify({ day, pending }), 'application/json')
+    }
+    this.deps.log.info('Daily digest', { pending })
+  }
+
+  /* ---------------------------------------------------------------- files */
+
+  async cards(ids: Iterable<string>): Promise<Map<string, Card>> {
+    const rows = await loadCards(this.db, [...new Set(ids)])
+    return new Map(rows.map((row) => [row.id, toCard(row, this.storage)]))
+  }
+
+  async writeLists() {
+    this.tasks.push('ranking')
+    const { pageSize, maxPages, trendingSize } = FEED_LIMITS
+    const inputs = await rankInputs(this.db, this.now)
+    const typeOf = new Map(inputs.map((i) => [i.id, i.type]))
+    const files: Array<{ key: string; ids: string[]; content: (items: Card[]) => Record<string, unknown> }> = []
+
+    for (const sort of SORT_KEYS) {
+      const ordered = sortIds(inputs, sort, this.now)
+      for (const type of TYPE_FILTERS) {
+        const ids = type === 'all' ? ordered : ordered.filter((id) => typeOf.get(id) === type)
+        const shown = ids.slice(0, pageSize * maxPages)
+        const pages = Math.max(1, Math.ceil(shown.length / pageSize))
+        for (let page = 1; page <= pages; page++) {
+          files.push({
+            key: FILE_PATHS.feed(sort, type, page),
+            ids: shown.slice((page - 1) * pageSize, page * pageSize),
+            content: (items) => ({ sort, type, page, pages, total: ids.length, items }),
+          })
+        }
+        // A list that got shorter: its old last pages go.
+        for (let page = pages + 1; page <= maxPages; page++) {
+          const key = FILE_PATHS.feed(sort, type, page)
+          if (this.writer.has(key)) await this.writer.delete(key)
+        }
+      }
+    }
+    for (const window of TREND_WINDOWS) {
+      files.push({
+        key: FILE_PATHS.trending(window),
+        ids: windowOrder(inputs, window, trendingSize),
+        content: (items) => ({ window, items: items.map((card, i) => ({ ...card, rank: i + 1 })) }),
+      })
+    }
+
+    const cards = await this.cards(files.flatMap((f) => f.ids))
+    await mapLimit(files, CONCURRENCY, (file) =>
+      this.writer.json(file.key, file.content(file.ids.flatMap((id) => cards.get(id) ?? [])), CACHE.data),
+    )
+    this.feedKeys = new Set(files.map((f) => f.key))
+  }
+
+  async writeDocs() {
+    const ids = [...this.docs]
+    for (let i = 0; i < ids.length; i += DOC_BATCH) {
+      const rows = await loadCards(this.db, ids.slice(i, i + DOC_BATCH))
+      const live = rows.map((r) => r.id)
+      const related = await getRelated(this.db, live)
+      const missing = live.filter((id) => !related.has(id))
+      if (missing.length) {
+        const index = await this.relatedIndex()
+        for (const id of missing) {
+          const list = index.related(id, FEED_LIMITS.related)
+          await saveRelated(this.db, id, list, this.now)
+          related.set(id, list)
+        }
+      }
+      const relatedCards = await this.cards([...related.values()].flat())
+      await mapLimit(rows, CONCURRENCY, async (row) => {
+        const prompt = toDetail(row, this.storage)
+        const more = (related.get(row.id) ?? []).flatMap((id) => relatedCards.get(id) ?? [])
+        await this.writer.json(FILE_PATHS.prompt(row.id), { prompt, related: more }, CACHE.data)
+        await this.writer.text(
+          FILE_PATHS.og(row.id),
+          ogPage(prompt, this.deps.config.PUBLIC_BASE_URL),
+          'text/html; charset=utf-8',
+          CACHE.og,
+        )
+      })
+    }
+  }
+
+  async writeCreators() {
+    const ids = new Set(this.creators)
+    if (this.allCreators) for (const id of await creatorIdsWithPublished(this.db)) ids.add(id)
+    const creators = await creatorsById(this.db, [...ids])
+    const shown = new Set<string>()
+    await mapLimit(creators, CONCURRENCY, async (creator) => {
+      const key = FILE_PATHS.creator(creator.handle)
+      const rows = await loadCardsByAuthor(this.db, creator.id)
+      if (!rows.length) {
+        if (this.writer.has(key)) await this.writer.delete(key, { invalidate: true })
+        return
+      }
+      shown.add(creator.handle)
+      const prompts = rows.map((row) => toCard(row, this.storage))
+      await this.writer.json(key, { profile: toProfile(creator), prompts }, CACHE.data)
+    })
+    // A creator who changed handle: their old page goes, unless someone else now publishes under it.
+    for (const handle of this.oldHandles) {
+      if (shown.has(handle)) continue
+      const owner = await findUserByHandle(this.db, handle)
+      if (owner && (await countPublishedByAuthor(this.db, owner.id)) > 0) continue
+      await this.writer.delete(FILE_PATHS.creator(handle), { invalidate: true })
+    }
+  }
+
+  async writeSearch() {
+    const items = (await loadCards(this.db)).map((row) => toCard(row, this.storage))
+    await this.writer.json(FILE_PATHS.searchIndex, { items }, CACHE.search)
+  }
+
+  async writeSitemap() {
+    const xml = sitemap(this.deps.config.PUBLIC_BASE_URL, await sitemapEntries(this.db))
+    await this.writer.text(FILE_PATHS.sitemap, xml, 'application/xml', CACHE.sitemap)
+  }
+
+  /** Deletes every public file that no longer matches anything in the database. */
+  async sweepOrphans() {
+    this.tasks.push('sweep')
+    const expected = new Set<string>([
+      FILE_PATHS.siteStats,
+      FILE_PATHS.promptStats,
+      FILE_PATHS.searchIndex,
+      FILE_PATHS.sitemap,
+      ...this.feedKeys,
+    ])
+    for (const id of await publishedPromptIds(this.db)) {
+      expected.add(FILE_PATHS.prompt(id))
+      expected.add(FILE_PATHS.og(id))
+    }
+    for (const image of await publishedImageRefs(this.db)) {
+      expected.add(FILE_PATHS.image(image.prompt_id, image.id, 'full'))
+      expected.add(FILE_PATHS.image(image.prompt_id, image.id, 'thumb'))
+    }
+    for (const creator of (await sitemapEntries(this.db)).creators) expected.add(FILE_PATHS.creator(creator.handle))
+    for (const key of this.writer.keys()) {
+      if (!expected.has(key)) await this.writer.delete(key, { invalidate: true })
+    }
+  }
+}

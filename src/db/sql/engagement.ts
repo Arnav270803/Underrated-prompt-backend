@@ -27,13 +27,19 @@ export async function registerVisitor(
   visitorId: string,
   now: Date,
 ): Promise<{ isNew: boolean; counted: boolean }> {
-  const inserted = await q.query(
-    `INSERT INTO visitors (id, first_seen, counted) VALUES ($1, $2, false) ON CONFLICT (id) DO NOTHING`,
+  // One round trip: insert if new, otherwise read the existing row (without rewriting it).
+  const { rows } = await q.query<{ is_new: boolean; counted: boolean }>(
+    `WITH inserted AS (
+       INSERT INTO visitors (id, first_seen, counted) VALUES ($1, $2, false)
+       ON CONFLICT (id) DO NOTHING
+       RETURNING counted
+     )
+     SELECT true AS is_new, counted FROM inserted
+     UNION ALL
+     SELECT false AS is_new, counted FROM visitors WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM inserted)`,
     [visitorId, now],
   )
-  if (inserted.rowCount > 0) return { isNew: true, counted: false }
-  const { rows } = await q.query<{ counted: boolean }>('SELECT counted FROM visitors WHERE id = $1', [visitorId])
-  return { isNew: false, counted: rows[0]?.counted ?? false }
+  return { isNew: rows[0]?.is_new ?? false, counted: rows[0]?.counted ?? false }
 }
 
 export async function markVisitorCounted(q: Queryable, visitorId: string): Promise<void> {

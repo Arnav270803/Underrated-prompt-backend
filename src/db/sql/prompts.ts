@@ -25,6 +25,7 @@ export interface PromptRow {
   updated_at: Date
   submitted_at: Date
   published_at: Date | null
+  live_at: Date | null
   removed_at: Date | null
 }
 
@@ -214,6 +215,15 @@ export async function similarPublished(
     [body, options.limit, options.excludeId ?? ''],
   )
   return rows
+}
+
+/** The publisher marks a prompt live once its images and page are out. */
+export async function markPromptLive(q: Queryable, id: string, now: Date): Promise<boolean> {
+  const { rowCount } = await q.query(
+    `UPDATE prompts SET live_at = $2 WHERE id = $1 AND status = 'published' AND live_at IS NULL`,
+    [id, now],
+  )
+  return rowCount > 0
 }
 
 export async function countByAuthorAndStatus(q: Queryable, authorId: string, status: PromptStatus): Promise<number> {
