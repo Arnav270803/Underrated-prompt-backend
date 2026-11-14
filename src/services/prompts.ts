@@ -87,6 +87,7 @@ async function attachImages(
       thumbKey: found.upload.thumb_key,
       fullBytes: found.fullBytes,
       thumbBytes: found.thumbBytes,
+      format: found.format,
       now,
     })
   }

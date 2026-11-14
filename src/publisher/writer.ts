@@ -70,10 +70,10 @@ export class FileWriter {
   }
 
   /** Copies an approved image to the public side. Image files never change, so each is copied once. */
-  async image(privateKey: string, publicKey: string): Promise<boolean> {
+  async image(privateKey: string, publicKey: string, contentType: string): Promise<boolean> {
     const hash = `copy:${privateKey}`
     if (this.#hashes.get(publicKey) === hash) return false
-    await this.#storage.copyToPublic(privateKey, publicKey, { contentType: 'image/webp', cacheControl: CACHE.image })
+    await this.#storage.copyToPublic(privateKey, publicKey, { contentType, cacheControl: CACHE.image })
     this.#remember(publicKey, hash)
     this.stats.images++
     return true

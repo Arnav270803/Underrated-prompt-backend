@@ -1,4 +1,5 @@
 import type { ImageRole } from '../../contract/catalog'
+import type { ImageFormat } from '../../core/image'
 import type { Queryable } from '../types'
 
 export interface ImageRow {
@@ -15,6 +16,7 @@ export interface ImageRow {
   thumb_key: string
   full_bytes: number
   thumb_bytes: number
+  format: ImageFormat
   published_at: Date | null
 }
 
@@ -32,6 +34,7 @@ export interface NewImage {
   thumbKey: string
   fullBytes: number
   thumbBytes: number
+  format: ImageFormat
   now: Date
 }
 
@@ -47,8 +50,8 @@ export async function imagesForPrompts(q: Queryable, promptIds: string[]): Promi
 export async function insertImage(q: Queryable, image: NewImage): Promise<void> {
   await q.query(
     `INSERT INTO prompt_images (id, prompt_id, position, role, alt, width, height, thumb_width, thumb_height,
-                                full_key, thumb_key, full_bytes, thumb_bytes, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+                                full_key, thumb_key, full_bytes, thumb_bytes, created_at, format)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
     [
       image.id,
       image.promptId,
@@ -64,6 +67,7 @@ export async function insertImage(q: Queryable, image: NewImage): Promise<void> 
       image.fullBytes,
       image.thumbBytes,
       image.now,
+      image.format,
     ],
   )
 }

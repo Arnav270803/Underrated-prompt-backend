@@ -25,7 +25,9 @@ export const CONTENT_LIMITS = {
 
 /** Images arrive as two WebP files made in the browser: a card-size thumbnail and the full image. */
 export const IMAGE_LIMITS = {
+  /** WebP where the browser can make it; JPEG otherwise (Safari can't encode WebP). */
   contentType: 'image/webp',
+  contentTypes: ['image/webp', 'image/jpeg'],
   full: { maxSide: 1600, maxBytes: 1_500_000 },
   thumb: { maxSide: 640, maxBytes: 300_000 },
 } as const

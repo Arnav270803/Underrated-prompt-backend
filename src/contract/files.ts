@@ -68,6 +68,6 @@ export const FILE_PATHS = {
   searchIndex: 'data/search/index.json',
   og: (id: string) => `og/${id}.html`,
   sitemap: 'sitemap.xml',
-  image: (promptId: string, imageId: string, size: 'full' | 'thumb') =>
-    `img/${promptId}/${imageId}${size === 'thumb' ? '-t' : ''}.webp`,
+  image: (promptId: string, imageId: string, size: 'full' | 'thumb', extension: 'webp' | 'jpg' = 'webp') =>
+    `img/${promptId}/${imageId}${size === 'thumb' ? '-t' : ''}.${extension}`,
 } as const

@@ -98,7 +98,9 @@ async function validateAll() {
   const files = new Map<string, unknown>()
   for (const key of await allKeys()) {
     if (key.startsWith('img/')) {
-      expect(new TextDecoder().decode((await readFile(join(t.root, 'public', key))).subarray(0, 4)), key).toBe('RIFF')
+      const head = (await readFile(join(t.root, 'public', key))).subarray(0, 4)
+      if (key.endsWith('.jpg')) expect([head[0], head[1]], key).toEqual([0xff, 0xd8])
+      else expect(new TextDecoder().decode(head), key).toBe('RIFF')
       continue
     }
     if (key.startsWith('og/')) {
@@ -245,6 +247,21 @@ describe('publisher', () => {
     await publish()
     const top = (await read<z.infer<typeof feedFileSchema>>(FILE_PATHS.feed('top', 'all', 1)))!
     expect(top.items[0]!.id).toBe(ids.neon)
+  })
+
+  it('publishes JPEG images as .jpg files', async () => {
+    const token = await t.creator('safari')
+    const uploadId = await t.upload(token, { contentType: 'image/jpeg' })
+    const res = await t.request('POST', '/api/prompts', {
+      token,
+      body: promptInput({ title: 'Shot on an iPhone', images: [{ uploadId, role: 'result' }] }),
+    })
+    await approve(res.json.id)
+    await publish()
+    const page = (await read<z.infer<typeof promptFileSchema>>(FILE_PATHS.prompt(res.json.id)))!
+    expect(page.prompt.images[0]!.url).toMatch(/\.jpg$/)
+    expect(page.prompt.images[0]!.thumbUrl).toMatch(/-t\.jpg$/)
+    expect(await exists(page.prompt.images[0]!.url.slice(1))).toBe(true)
   })
 
   it('keeps an approved prompt out of every file until its images are out', async () => {

@@ -18,6 +18,7 @@ import {
   promptRequest,
   reportRequest,
   resolveReportRequest,
+  uploadRequest,
   visitorIdSchema,
 } from '../contract/schemas'
 import { AppError, fail } from '../core/errors'
@@ -169,7 +170,10 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
       c.json(await s.profiles.checkHandle(c.get('identity'), c.req.param('handle'))),
     )
 
-    app.post('/api/uploads', signedIn, async (c) => c.json(await s.uploads.createSlot(c.get('identity')), 201))
+    app.post('/api/uploads', signedIn, async (c) => {
+      const { contentType } = await readJson(c, uploadRequest)
+      return c.json(await s.uploads.createSlot(c.get('identity'), contentType), 201)
+    })
     app.post('/api/prompts', signedIn, async (c) =>
       c.json(await s.prompts.submit(c.get('identity'), await readJson(c, promptRequest)), 201),
     )

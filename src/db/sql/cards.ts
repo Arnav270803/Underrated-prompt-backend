@@ -1,4 +1,5 @@
 import type { ImageRole } from '../../contract/catalog'
+import type { ImageFormat } from '../../core/image'
 import type { Queryable } from '../types'
 
 /** Everything needed to draw a published prompt's card or page, in one row. */
@@ -20,7 +21,7 @@ export interface CardRow {
   published_at: Date
   handle: string
   display_name: string
-  images: Array<{ id: string; role: ImageRole; alt: string; width: number; height: number }>
+  images: Array<{ id: string; role: ImageRole; alt: string; width: number; height: number; format: ImageFormat }>
 }
 
 const SELECT = `
@@ -28,7 +29,7 @@ const SELECT = `
          p.sample_output, p.tips, p.settings, p.video_url, p.published_at,
          u.handle, u.display_name,
          COALESCE((
-           SELECT json_agg(json_build_object('id', i.id, 'role', i.role, 'alt', i.alt,
+           SELECT json_agg(json_build_object('id', i.id, 'role', i.role, 'alt', i.alt, 'format', i.format,
                                              'width', i.width, 'height', i.height) ORDER BY i.position)
            FROM prompt_images i WHERE i.prompt_id = p.id
          ), '[]'::json) AS images

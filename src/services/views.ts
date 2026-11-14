@@ -2,6 +2,7 @@
 import type { PromptType } from '../contract/catalog'
 import { FILE_PATHS } from '../contract/files'
 import type { Card, Profile, PromptDetail, PublicImage, Submission } from '../contract/schemas'
+import { IMAGE_FORMATS, type ImageFormat } from '../core/image'
 import { UPLOADS } from '../core/limits'
 import { toIso } from '../core/time'
 import type { CardRow } from '../db/sql/cards'
@@ -22,17 +23,18 @@ export function toProfile(user: Pick<UserRow, 'handle' | 'display_name' | 'bio' 
   }
 }
 
-export function publicImageUrls(storage: Storage, promptId: string, imageId: string) {
+export function publicImageUrls(storage: Storage, promptId: string, imageId: string, format: ImageFormat) {
+  const extension = IMAGE_FORMATS[format].extension as 'webp' | 'jpg'
   return {
-    url: storage.publicUrl(FILE_PATHS.image(promptId, imageId, 'full')),
-    thumbUrl: storage.publicUrl(FILE_PATHS.image(promptId, imageId, 'thumb')),
+    url: storage.publicUrl(FILE_PATHS.image(promptId, imageId, 'full', extension)),
+    thumbUrl: storage.publicUrl(FILE_PATHS.image(promptId, imageId, 'thumb', extension)),
   }
 }
 
 export function toCard(row: CardRow, storage: Storage): Card {
   const images: PublicImage[] = row.images.map((image) => ({
     id: image.id,
-    ...publicImageUrls(storage, row.id, image.id),
+    ...publicImageUrls(storage, row.id, image.id, image.format),
     width: image.width,
     height: image.height,
     role: image.role,
@@ -80,7 +82,7 @@ export async function toSubmission(
     images.map(async (image) => {
       const urls =
         isPublic && image.published_at
-          ? publicImageUrls(storage, prompt.id, image.id)
+          ? publicImageUrls(storage, prompt.id, image.id, image.format)
           : {
               url: await storage.presignGet(image.full_key, UPLOADS.privateLinkSeconds),
               thumbUrl: await storage.presignGet(image.thumb_key, UPLOADS.privateLinkSeconds),

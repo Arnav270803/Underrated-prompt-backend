@@ -8,6 +8,7 @@ import type { PresignedUpload, PutOptions, Storage } from './types'
 
 const TYPES: Record<string, string> = {
   '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
   '.json': 'application/json',
   '.html': 'text/html; charset=utf-8',
   '.xml': 'application/xml',

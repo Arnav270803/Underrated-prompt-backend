@@ -15,6 +15,7 @@ import { FILE_PATHS } from '../contract/files'
 import { FEED_LIMITS } from '../contract/limits'
 import type { Card } from '../contract/schemas'
 import { randomId } from '../core/ids'
+import { IMAGE_FORMATS } from '../core/image'
 import { PUBLISHER, UPLOADS } from '../core/limits'
 import { mapLimit } from '../core/pool'
 import { sortIds, windowOrder } from '../core/ranking'
@@ -293,8 +294,10 @@ class Run {
         missing.push(image.id)
         continue
       }
-      await this.writer.image(image.full_key, FILE_PATHS.image(promptId, image.id, 'full'))
-      await this.writer.image(image.thumb_key, FILE_PATHS.image(promptId, image.id, 'thumb'))
+      const { contentType, extension } = IMAGE_FORMATS[image.format]
+      const ext = extension as 'webp' | 'jpg'
+      await this.writer.image(image.full_key, FILE_PATHS.image(promptId, image.id, 'full', ext), contentType)
+      await this.writer.image(image.thumb_key, FILE_PATHS.image(promptId, image.id, 'thumb', ext), contentType)
       copied.push(image.id)
     }
     if (missing.length) {
@@ -315,8 +318,9 @@ class Run {
     const prompt = await getPrompt(this.db, promptId)
     const imageKeys = new Set(this.writer.keys().filter((key) => key.startsWith(`img/${promptId}/`)))
     for (const image of await imagesForPrompts(this.db, [promptId])) {
-      imageKeys.add(FILE_PATHS.image(promptId, image.id, 'full'))
-      imageKeys.add(FILE_PATHS.image(promptId, image.id, 'thumb'))
+      const ext = IMAGE_FORMATS[image.format].extension as 'webp' | 'jpg'
+      imageKeys.add(FILE_PATHS.image(promptId, image.id, 'full', ext))
+      imageKeys.add(FILE_PATHS.image(promptId, image.id, 'thumb', ext))
     }
     for (const key of imageKeys) await this.writer.delete(key)
     this.writer.invalidate(`/img/${promptId}/*`)
@@ -536,8 +540,9 @@ class Run {
       expected.add(FILE_PATHS.og(id))
     }
     for (const image of await publishedImageRefs(this.db)) {
-      expected.add(FILE_PATHS.image(image.prompt_id, image.id, 'full'))
-      expected.add(FILE_PATHS.image(image.prompt_id, image.id, 'thumb'))
+      const ext = IMAGE_FORMATS[image.format].extension as 'webp' | 'jpg'
+      expected.add(FILE_PATHS.image(image.prompt_id, image.id, 'full', ext))
+      expected.add(FILE_PATHS.image(image.prompt_id, image.id, 'thumb', ext))
     }
     for (const creator of (await sitemapEntries(this.db)).creators) expected.add(FILE_PATHS.creator(creator.handle))
     for (const key of this.writer.keys()) {

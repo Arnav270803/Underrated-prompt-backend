@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { randomId } from '../src/core/ids'
+import { readImageInfo, readJpegInfo } from '../src/core/image'
 import { clientIp, ipHash, looksLikeBot } from '../src/core/ip'
 import { heartbeatInterval } from '../src/core/limits'
 import { type RankInput, sortIds, trendingScore, underratedOrder, windowOrder } from '../src/core/ranking'
 import { readWebpInfo } from '../src/core/webp'
-import { webpBytes } from './helpers/images'
+import { jpegBytes, webpBytes } from './helpers/images'
 
 describe('ids', () => {
   it('uses only letters and digits, at the requested length', () => {
@@ -69,6 +70,21 @@ describe('webp header', () => {
     expect(
       readWebpInfo(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>'.padEnd(64))),
     ).toBeNull()
+  })
+})
+
+describe('jpeg header', () => {
+  it('reads baseline and progressive files, and tells formats apart', () => {
+    expect(readJpegInfo(jpegBytes(1600, 1200))).toEqual({ width: 1600, height: 1200 })
+    expect(readJpegInfo(jpegBytes(640, 480, { progressive: true }))).toEqual({ width: 640, height: 480 })
+    expect(readImageInfo(jpegBytes(800, 600))).toMatchObject({ format: 'jpeg', width: 800, height: 600 })
+    expect(readImageInfo(webpBytes('VP8', 800, 600))).toMatchObject({ format: 'webp', width: 800, height: 600 })
+  })
+
+  it('rejects truncated or fake JPEGs', () => {
+    expect(readJpegInfo(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 4, 0, 0, 0, 0, 0, 0]))).toBeNull()
+    expect(readJpegInfo(jpegBytes(800, 600).subarray(0, 24))).toBeNull()
+    expect(readImageInfo(new TextEncoder().encode('GIF89a'.padEnd(64)))).toBeNull()
   })
 })
 

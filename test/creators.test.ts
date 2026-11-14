@@ -8,7 +8,7 @@ import {
 } from '../src/contract/schemas'
 import { DAY, HOUR } from '../src/core/time'
 import { createTestApp, promptInput, type TestApp } from './helpers/app'
-import { webpBytes } from './helpers/images'
+import { jpegBytes, webpBytes } from './helpers/images'
 
 let t: TestApp
 
@@ -163,6 +163,26 @@ describe('submitting', () => {
     expect((await tryWith({ width: 1200, height: 900, thumb: webpBytes('VP8', 600, 600) })).status).toBe(400)
     // A thumbnail larger than the card size.
     expect((await tryWith({ width: 1200, height: 900, thumb: webpBytes('VP8', 1200, 900) })).status).toBe(400)
+  })
+
+  it('accepts JPEG from browsers that cannot make WebP, but only in a JPEG slot', async () => {
+    const token = await t.creator('safari')
+    const uploadId = await t.upload(token, { contentType: 'image/jpeg' })
+    const res = await t.request('POST', '/api/prompts', {
+      token,
+      body: promptInput({ images: [{ uploadId, role: 'result' }] }),
+    })
+    expect(res.status).toBe(201)
+    expect(res.json.images[0]).toMatchObject({ width: 1200, height: 900 })
+    // A WebP slot holding a JPEG (or the other way round) is refused.
+    const mixed = await t.upload(token, { full: jpegBytes(1200, 900), thumb: jpegBytes(640, 480) })
+    const refused = await t.request('POST', '/api/prompts', {
+      token,
+      body: promptInput({ images: [{ uploadId: mixed, role: 'result' }] }),
+    })
+    expect(refused.status).toBe(400)
+    const png = await t.request('POST', '/api/uploads', { token, body: { contentType: 'image/png' } })
+    expect(png.status).toBe(400)
   })
 
   it("refuses another creator's upload and expired uploads", async () => {

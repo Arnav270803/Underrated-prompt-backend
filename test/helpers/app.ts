@@ -15,7 +15,7 @@ import { silentLogger } from '../../src/log'
 import { createServices, type Deps } from '../../src/services'
 import { LocalStorage } from '../../src/storage/local'
 import { createTestDb } from './db'
-import { webpBytes } from './images'
+import { jpegBytes, webpBytes } from './images'
 
 export const START = new Date('2026-11-14T12:00:00.000Z')
 export const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/142.0 Safari/537.36'
@@ -133,18 +133,32 @@ export async function createTestApp(env: Record<string, string> = {}) {
     /** Takes an upload slot and puts both image files where the slot says, as the browser would. */
     async upload(
       token: string,
-      options: { width?: number; height?: number; thumb?: Uint8Array; full?: Uint8Array } = {},
+      options: {
+        width?: number
+        height?: number
+        thumb?: Uint8Array
+        full?: Uint8Array
+        contentType?: 'image/webp' | 'image/jpeg'
+      } = {},
     ): Promise<string> {
-      const slot = await request('POST', '/api/uploads', { token })
+      const contentType = options.contentType ?? 'image/webp'
+      const slot = await request('POST', '/api/uploads', { token, body: { contentType } })
       if (slot.status !== 201) throw new Error(`slot failed: ${slot.status} ${JSON.stringify(slot.json)}`)
       const width = options.width ?? 1200
       const height = options.height ?? 900
-      const full = options.full ?? webpBytes('VP8X', width, height, { size: 2048 })
+      const jpeg = contentType === 'image/jpeg'
+      const full =
+        options.full ??
+        (jpeg ? jpegBytes(width, height, { size: 2048 }) : webpBytes('VP8X', width, height, { size: 2048 }))
       const thumbWidth = Math.round((width * IMAGE_LIMITS.thumb.maxSide) / Math.max(width, height))
       const thumbHeight = Math.round((height * IMAGE_LIMITS.thumb.maxSide) / Math.max(width, height))
-      const thumb = options.thumb ?? webpBytes('VP8', thumbWidth, thumbHeight, { size: 512 })
-      await storage.putPrivate(slot.json.full.fields.key, full, 'image/webp')
-      await storage.putPrivate(slot.json.thumb.fields.key, thumb, 'image/webp')
+      const thumb =
+        options.thumb ??
+        (jpeg
+          ? jpegBytes(thumbWidth, thumbHeight, { size: 512 })
+          : webpBytes('VP8', thumbWidth, thumbHeight, { size: 512 }))
+      await storage.putPrivate(slot.json.full.fields.key, full, contentType)
+      await storage.putPrivate(slot.json.thumb.fields.key, thumb, contentType)
       return slot.json.uploadId
     },
 

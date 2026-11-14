@@ -119,6 +119,7 @@ export async function seedDemo(deps: Pick<Deps, 'db' | 'storage' | 'clock' | 'lo
           thumbKey: key,
           fullBytes: bytes.length,
           thumbBytes: bytes.length,
+          format: 'webp',
           now: publishedAt,
         })
       }

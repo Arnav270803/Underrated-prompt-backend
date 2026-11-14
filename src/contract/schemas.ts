@@ -3,7 +3,7 @@
  */
 import { z } from 'zod'
 import { IMAGE_ROLES, PROMPT_STATUSES, PROMPT_TYPES, REPORT_REASONS, TOOLS } from './catalog'
-import { CONTENT_LIMITS as L } from './limits'
+import { IMAGE_LIMITS, CONTENT_LIMITS as L } from './limits'
 import { HANDLE_PATTERN, isHttpUrl, PROMPT_ID_PATTERN, TAG_PATTERN, UPLOAD_ID_PATTERN } from './text'
 
 const int = z.number().int().nonnegative()
@@ -178,10 +178,15 @@ export const presignedPostSchema = z.object({
   maxSide: int,
 })
 
+/** Which kind of image the browser made: WebP, or JPEG where it can't make WebP. */
+export const uploadRequest = z.object({
+  contentType: z.enum(IMAGE_LIMITS.contentTypes).default('image/webp'),
+})
+
 export const uploadSlotResponse = z.object({
   uploadId: uploadIdSchema,
   expiresAt: z.iso.datetime(),
-  contentType: z.literal('image/webp'),
+  contentType: z.enum(IMAGE_LIMITS.contentTypes),
   full: presignedPostSchema,
   thumb: presignedPostSchema,
 })
@@ -250,6 +255,7 @@ export type PromptImageRequest = z.input<typeof promptImageRequest>
 export type PromptRequest = z.input<typeof promptRequest>
 export type PromptInput = z.output<typeof promptRequest>
 export type ProfileInput = z.output<typeof profileRequest>
+export type UploadRequest = z.input<typeof uploadRequest>
 
 export type Stats = z.infer<typeof statsSchema>
 export type Author = z.infer<typeof authorSchema>

@@ -1,4 +1,5 @@
 import type { PromptType } from '../../contract/catalog'
+import type { ImageFormat } from '../../core/image'
 import { heartbeatInterval, PRESENCE, RANKING } from '../../core/limits'
 import type { RankInput } from '../../core/ranking'
 import type { RelatedItem } from '../../core/related'
@@ -396,9 +397,11 @@ export async function publishedIdsAfter(q: Queryable, cursor: string, limit: num
 }
 
 /** Every public image that should exist: images of published prompts that were copied out. */
-export async function publishedImageRefs(q: Queryable): Promise<Array<{ prompt_id: string; id: string }>> {
-  const { rows } = await q.query<{ prompt_id: string; id: string }>(
-    `SELECT i.prompt_id, i.id FROM prompt_images i JOIN prompts p ON p.id = i.prompt_id
+export async function publishedImageRefs(
+  q: Queryable,
+): Promise<Array<{ prompt_id: string; id: string; format: ImageFormat }>> {
+  const { rows } = await q.query<{ prompt_id: string; id: string; format: ImageFormat }>(
+    `SELECT i.prompt_id, i.id, i.format FROM prompt_images i JOIN prompts p ON p.id = i.prompt_id
      WHERE p.status = 'published' AND p.live_at IS NOT NULL AND i.published_at IS NOT NULL`,
   )
   return rows
