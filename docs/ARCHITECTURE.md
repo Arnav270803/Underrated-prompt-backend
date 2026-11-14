@@ -1,0 +1,652 @@
+# Underrated Prompt — Architecture
+
+**Status:** v1 backend built (not yet deployed) · **Last updated:** 2026-11-14
+
+This document started as the proposal in the project folder and now lives in the backend repo. §0 lists what changed while building it; [BACKEND_PLAN.md](../BACKEND_PLAN.md) has the build plan and [RUNBOOK.md](RUNBOOK.md) the operating steps.
+
+Underrated Prompt is a website where anyone can share a creative AI prompt. Every submission is reviewed by the site owner before it goes live. Published prompts collect likes, copies and views, and the best ones rise to the top.
+
+Three constraints drive every decision in this document:
+
+1. **As close to $0 a month as possible.** The database is the one fixed cost (about $14/month once sign-up credits run out). Everything else is free or pennies, and no traffic spike or attacker can run up a bill.
+2. **Survive a spike.** 20–30k visitors in a day (one good Reddit, X or Hacker News post) must not slow the site down or take it offline.
+3. **Feel instant**, including on a mid-range phone.
+
+---
+
+## TL;DR
+
+- **Static-first: publish, don't query.** Reading a page never touches a server or the database. A background Lambda turns the database into small JSON files (feeds, prompt pages) and puts them on the CDN. 30,000 visitors means 30,000 CDN cache hits, not 30,000 database queries.
+- **Only writes reach compute.** Anonymous ones (the heartbeat behind the **Visitors** and **Live** counters, likes, copies, reports) go to one capped Lambda, `engage`; signed-in ones (profile, image uploads, submitting, reviewing) to another, `api`. A like is one small insert into a tally table; the publisher adds tallies up once a minute, so nothing waits on a busy row ([§4.3](#43-liking)).
+- **Frontend:** Vite + React + TypeScript + Tailwind CSS v4 + Motion, built to static files.
+- **Hosting:** one CloudFront distribution on the **flat-rate Free plan** ($0/month, never any overage charges, WAF and DDoS protection included) serves the app, the data files and the API from one domain. Not Vercel or Amplify; see [§16](#16-alternatives-considered).
+- **Database:** Amazon RDS for PostgreSQL (`db.t4g.micro`) in private subnets. The Lambdas reach it from inside a VPC with no NAT gateway, which on its own would cost more than the database.
+- **Auth:** Amazon Cognito (Lite tier) with "Sign in with Google" only. 10,000 monthly active users free.
+- **Infrastructure as code:** AWS CDK (TypeScript). **CI/CD:** GitHub Actions with OIDC, so no AWS keys exist anywhere.
+- **Cost:** about $15/month once sign-up credits run out, almost all of it the database, which bills by the hour whether or not anyone visits. Traffic-driven costs stay under $1/month at 30k visitors. Plus a domain (~$10–15/year).
+- **The one trade-off:** other people's likes appear within 1–2 minutes. Your own appear instantly.
+
+---
+
+## 0. As built: changes from the proposal
+
+| Topic | Proposal | As built | Why |
+|---|---|---|---|
+| Likes | signed-in only | anonymous, one per browser, with layered limits: per browser, and per IP through a daily-rotating HMAC of the address (never the address itself); over a per-IP limit a like is saved but not counted | "no login until you share" |
+| Comments | in v1 | later | agreed during the feature discussion |
+| Images | none in v1 | up to 3 per prompt: the browser makes a full-size and a card-size WebP and uploads both straight to a private bucket; approval copies them to the public one | reference images matter for image prompts |
+| Counting | counter updated inside each like | tally rows, added up once a minute in one statement (at most 250,000 per run) | nothing waits on a busy row |
+| Counters on the site | inside feed and prompt files | one stats file (`data/stats/prompts.json`), so content files change only when content or ranking does | far fewer S3 writes |
+| Anonymous Lambda | `presence`, heartbeats only | `engage`: heartbeats, likes, copies, reports | one capped pool for all anonymous traffic |
+| Heartbeat pace | fixed 60 s | set by the server: 60 s, plus 60 s per 1,000 people online, up to 5 min | heartbeat traffic stays flat as the audience grows |
+| Rankings | Trending, Top week/month/all, New | Trending (7-day decayed likes + 2 × copies, with a boost for new prompts), Underrated (likes and copies per view among less-seen prompts), Most copied, Top, New; the Trending page has day/week/month/all windows | the site's name |
+| Database code | Drizzle ORM | plain parameterized SQL in `src/db/sql/*` | the hot statements are hand-written anyway |
+| Local database | PostgreSQL in Docker | PGlite (PostgreSQL in WebAssembly, nothing to install); Docker PostgreSQL for the full test run | 7 GB of RAM on the dev machine |
+| Lint and format | ESLint + Prettier | Biome | one fast tool |
+| Repos | one pnpm monorepo | separate frontend and backend repos; the shared contract lives in `src/contract` and is copied to the frontend | your decision to split |
+| Buckets | one | public (site, data, approved images) and private (uploads, notes for the ops Lambda) | pending images must not be reachable through the CDN |
+| Token sent to the API | access token | Cognito ID token | the API needs the email and can't call Cognito from inside the VPC |
+| Daily review email | a Lambda outside the VPC invokes one inside it | the publisher drops a note in the private bucket; the `ops` Lambda (outside the VPC) emails it | no cross-VPC invoke needed |
+| Publishing an approval | files written when the outbox is read | a prompt becomes **live** (`prompts.live_at`) only after its images are copied; lists never show a half-published prompt | correct under concurrency |
+
+---
+
+## 1. Why static-first
+
+Most visitors only read, and what they read is identical for everyone: the front page, a prompt page. So the backend builds those pages once, when data changes, instead of once per visitor, and stores them as files that CloudFront serves from an edge location near the visitor.
+
+This matters even more with RDS. A `db.t4g.micro` is a small server of fixed size; it can't grow during a spike. If every page view ran a query, a viral day would overwhelm it. With static-first it only sees signed-in writes, small visitor heartbeats and one publisher run per minute.
+
+What a 30k-visitor day does to each part:
+
+| Component | What reaches it | Result |
+|---|---|---|
+| CloudFront | every request (~10 per visit) | absorbed; this is what a CDN is for |
+| S3 | cache misses only: each file at most about once per 30 s per edge location | trivial |
+| `api` Lambda | signed-in actions (profile, uploads, submissions, review) | a few requests per second at peak |
+| `engage` Lambda | heartbeats (one per visible minute per visitor at most), likes, copies, reports | a few to ~20 per second at a big spike; capped at 10 copies |
+| PostgreSQL | those writes and heartbeats + one publisher run per minute | a few dozen tiny queries per second |
+| Publisher Lambda | one run per minute, however many likes arrive | constant |
+
+The usual design (every page view calls an API that queries a database) puts the database in the path of every visitor, and that's the part that falls over under load. Static-first takes it out of the read path; the price is the 1–2 minute staleness above. It also means that if the database is down (maintenance, an outage), the site stays browsable and only writes pause.
+
+---
+
+## 2. Tech stack
+
+### Frontend (frontend repo)
+
+| Concern | Choice | Why |
+|---|---|---|
+| Build | Vite | fast dev server, plain static output |
+| UI | React 19 + TypeScript (strict) | React 19 renders `<title>`/`<meta>` from components, so no extra head library |
+| Styling | Tailwind CSS v4 via `@tailwindcss/vite` | tiny CSS output |
+| Animation | Motion (`motion/react`), using `LazyMotion` + `m` components | animation features load lazily, keeping the first bundle small |
+| Routing | React Router v7 (data mode, lazy routes) | familiar, route-level code splitting |
+| Server state | TanStack Query v5 | caching, prefetch on hover, optimistic updates |
+| Auth client | `react-oidc-context` (on `oidc-client-ts`) | standard OIDC + PKCE against Cognito; lighter than Amplify JS |
+| Validation | Zod, shared with the backend | one schema for the form and the API |
+| Search | MiniSearch over a prebuilt index file | full-text search with no search server |
+
+### Backend (this repo)
+
+| Concern | Choice | Why |
+|---|---|---|
+| CDN + hosting | CloudFront (flat-rate Free plan) + one private S3 bucket | $0, no overages, WAF included |
+| Edge logic | CloudFront Functions | SPA routing and link-preview pages; included in the plan |
+| API | API Gateway HTTP API with a JWT authorizer | bad or missing tokens are rejected before any Lambda runs; built-in throttling |
+| Compute | Lambda, Node.js 24, arm64, TypeScript, Hono: `engage` (anonymous), `api` (signed in), `publisher` (every minute), `migrate`, and `ops` outside the VPC | scales to zero; separate caps per pool |
+| Database | Amazon RDS for PostgreSQL 17 or newer, `db.t4g.micro`, Single-AZ, 20 GB gp3 | standard PostgreSQL: relational data, joins, window functions, full-text search when needed |
+| Database access | plain parameterized SQL over node-postgres (`pg`), IAM database authentication | no ORM to fight on the hot paths; no database password in code or config |
+| Network | VPC with private subnets in 2 Availability Zones, no NAT gateway, free S3 gateway endpoint | keeps the database off the internet without paying for internet access |
+| Auth | Cognito user pool, Lite tier, Google sign-in only | 10k MAU free; no passwords, no emails to send |
+| Background work | EventBridge Scheduler → publisher Lambda every minute, fed by an outbox table | rebuilds only when something changed |
+| Alerts | CloudWatch alarms, AWS Budgets, SNS email | within free tiers |
+| Logging | JSON log lines; publisher metrics through CloudWatch's embedded metric format | no extra library; metrics without API calls from inside the VPC |
+
+### Tooling
+
+| Concern | Choice |
+|---|---|
+| Repos | two: `underrated-prompt-frontend` and `Underrated-prompt-backend`; the contract (`src/contract`) is copied to the frontend by `npm run sync:contract` |
+| Infrastructure as code | AWS CDK v2 (TypeScript), `infra/` |
+| Local database | PGlite (PostgreSQL in WebAssembly); Docker PostgreSQL for the full test run |
+| Migrations | numbered SQL files in `migrations/`, applied by a small runner that refuses edited files |
+| CI | GitHub Actions: typecheck, lint, tests (also against a PostgreSQL 18 service container), Lambda bundles, `cdk synth` |
+| Tests | Vitest, on PGlite and on real PostgreSQL |
+| Lint / format | Biome |
+| Bundling | esbuild, one ESM file per Lambda |
+
+**Region: `us-east-1`.** CloudFront's TLS certificate and WAF have to live there anyway, so one region keeps the CDK app simple. Reads come from edge locations near each visitor whatever the region; only writes travel to Virginia.
+
+---
+
+## 3. System overview
+
+```mermaid
+flowchart LR
+  B(["Browser"])
+  CF["CloudFront + WAF<br/>one domain, edge cache"]
+  S3[("S3 bucket<br/>app files, data/*.json, og/*.html")]
+  GW["API Gateway HTTP API<br/>JWT check, throttling"]
+  COG["Cognito<br/>Sign in with Google"]
+  SCH["EventBridge Scheduler<br/>every minute"]
+
+  subgraph VPC["VPC: private subnets, no internet access"]
+    API["Lambda: api"]
+    PRES["Lambda: presence"]
+    PUB["Lambda: publisher"]
+    DB[("RDS PostgreSQL<br/>db.t4g.micro")]
+  end
+
+  B -->|"pages, assets, data (all reads)"| CF
+  CF -->|"cache misses only"| S3
+  B -->|"/api/* (signed-in writes, heartbeat)"| CF
+  CF --> GW --> API -->|"SQL + outbox row"| DB
+  GW -->|"/api/presence"| PRES -->|"visitor ID, last seen"| DB
+  SCH --> PUB
+  PUB -->|"read outbox, query"| DB
+  PUB -->|"write JSON + HTML via S3 gateway endpoint"| S3
+  B -->|"sign in (OAuth + PKCE)"| COG
+  GW -.->|"validates tokens"| COG
+```
+
+### CloudFront: one domain, two behaviors
+
+| Path | Origin | Policies (AWS-managed; the Free plan doesn't allow custom ones) |
+|---|---|---|
+| `/api/*` | API Gateway | `CachingDisabled` + `AllViewerExceptHostHeader` (forwards the `Authorization` header, never caches) |
+| everything else | S3 (private bucket, Origin Access Control) | `CachingOptimized`: the cache TTL comes from each file's `Cache-Control`, and query strings are ignored |
+
+The bucket holds three kinds of files, each with exactly one writer:
+
+| Files | Written by | `Cache-Control` |
+|---|---|---|
+| `index.html`, `robots.txt`, favicon | CI deploy | `no-cache` (revalidated every time) |
+| `assets/*` (hashed JS, CSS, font) | CI deploy | `max-age=31536000, immutable` |
+| `data/*`, `og/*`, `sitemap.xml` | publisher Lambda | `max-age=10, s-maxage=30, stale-while-revalidate=60` (search index: 5 min) |
+
+The bucket policy also lets CloudFront list the bucket, so a missing file returns 404 rather than 403 and the app can show a proper "not found" page.
+
+A **CloudFront Function** on the default behavior routes each request:
+
+- `/assets/*`, `/data/*`, `/og/*` and anything with a file extension → served as-is.
+- Link-preview bots (X/Twitter, Facebook, Discord, Slack, WhatsApp, LinkedIn, Telegram) requesting `/p/<slug>-<id>` → `/og/<id>.html`, a tiny page holding that prompt's title and description meta tags.
+- Everything else → `/index.html`. The React app handles routing and shows its own 404 page.
+
+Two non-obvious choices:
+
+- **No CloudFront "custom error responses" for SPA fallback.** They apply to the whole distribution, so they would also turn the API's 404 and 403 responses into `index.html`.
+- **The API sits behind the same domain.** Writes need no CORS preflight (one fewer round trip), and WAF rate limits cover the API too. CloudFront adds a secret origin header and the Lambda rejects requests without it, so nobody can skip WAF by calling the raw `execute-api` URL.
+
+---
+
+## 4. Request flows
+
+### 4.1 Browsing — no compute for page content
+
+1. `GET /` returns `index.html` (~2 KB) from the edge. It contains `<link rel="preload" as="fetch" crossorigin href="/data/feed/trending/1.json">`, so the first feed downloads in parallel with the JavaScript.
+2. The hashed JS bundle (cached for a year) starts React.
+3. Feeds and prompt pages come from `/data/...` JSON on the edge.
+4. Hovering a prompt card prefetches `/data/p/<id>.json`, so opening it feels instant.
+
+### 4.2 Signing in
+
+Cognito managed login with Google, using Authorization Code + PKCE (no client secret in the browser). The first sign-in leads to onboarding, where the user picks a public handle (unique and case-insensitive, enforced by a unique index). Emails are stored privately and never published.
+
+### 4.3 Liking
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as Visitor
+  participant W as Web app
+  participant E as engage Lambda
+  participant D as PostgreSQL
+  participant P as Publisher
+  participant C as S3 + CloudFront
+
+  U->>W: taps Like
+  W->>W: heart fills and count +1 immediately (optimistic)
+  W->>E: PUT /api/prompts/{id}/like with X-Visitor-Id
+  E->>D: one transaction: limits, insert like row, one tally row
+  E-->>W: 200 (also 200 if it was already liked)
+  Note over P: every minute
+  P->>D: add up and delete the waiting tallies (one statement)
+  P->>C: rewrite data/stats/prompts.json
+  Note over W,C: Everyone sees the new count within about a minute.<br/>Your browser keeps its +1 until the stats file includes it.
+```
+
+- One like per browser: the `likes` primary key is `(prompt_id, visitor_id)` and the insert uses `ON CONFLICT DO NOTHING`, so double taps, two tabs and retries can't double-count.
+- Only browsers that have sent a heartbeat can like (`unknown_visitor` otherwise), so made-up IDs can't like.
+- Limits per browser (30 a minute, 300 a day) refuse; limits per IP (5 counted likes per prompt a day, 200 a day in total) save the like but don't count it. The IP is never stored: limits use an HMAC of it whose key changes daily.
+- The counters are re-derived from the `likes` table once a day, in the same snapshot as the counting, so they can't drift.
+- Copies and views count once per browser per prompt per day (`seen_today`).
+
+### 4.4 Submitting and reviewing
+
+```mermaid
+stateDiagram-v2
+  [*] --> pending: user submits
+  pending --> published: admin approves
+  pending --> rejected: admin rejects with a reason
+  pending --> [*]: author withdraws
+  published --> removed: admin removes or author deletes
+  rejected --> [*]
+  removed --> [*]
+```
+
+1. `POST /api/prompts` validates the input with Zod, checks the user's limits, rejects exact duplicates (a unique index on a hash of the normalized text) and stores the prompt as `pending`.
+2. You review at `/admin`, a lazy-loaded screen with keyboard shortcuts (approve / reject with reason / next). The server checks the `admin` Cognito group on every admin route; hiding the page in the UI is not the protection.
+3. Approving sets `published` and adds an outbox row. Within a minute the publisher writes the prompt's data file, its link-preview page and the updated feeds.
+4. Published prompts can't be edited, which blocks "get approved, then edit it into spam". Waiting and rejected prompts can be edited; an edit sends them back to the queue.
+5. A daily email tells you how many prompts are waiting. Lambdas inside the VPC can't reach SNS without a paid endpoint, so the publisher drops a small note in the private bucket and the `ops` Lambda, outside the VPC, sends the email.
+6. The review queue shows, for each prompt, the most similar published prompts (trigram similarity), so near-copies stand out.
+
+### 4.5 Comments
+
+Not in this build. The design leaves room: a `comments` table, a route on the `api` Lambda, and the newest comments in each prompt's file.
+
+### 4.6 Visitor counters: total and live
+
+The header shows two numbers: **Visitors** (unique visitors since launch) and **Live** (people on the site right now). They animate when they change, with a pulsing dot next to Live; people who prefer reduced motion get a plain update.
+
+**How visitors are counted**
+
+1. On the first visit, the browser creates a random anonymous ID (`crypto.randomUUID()`) and keeps it in `localStorage`. It isn't linked to the account, and no IP address or cookie is stored with it.
+2. Once the tab has been visible for about 3 seconds, the app sends `POST /api/presence` with that ID, then again after the number of seconds the reply asks for (60, growing by a minute per 1,000 people online, up to 5 minutes), while the tab stays visible. Background tabs, prerendered pages and instant bounces send nothing. Prompts viewed since the last heartbeat ride along, so views cost no extra requests.
+3. The first time the server sees an ID, it inserts it into `visitors` and adds a tally row. Every heartbeat also sets that ID's `last_seen` in `presence` (heartbeats less than 20 seconds apart are ignored).
+
+- **Visitors** = browsers counted so far (the publisher adds the tally rows to `site_stats`).
+- **Live** = IDs with a heartbeat within twice the current interval plus 30 seconds. The app never shows less than 1, because you're there.
+
+**Example: 40,000 visitors.** Each browser counts once, the first time it shows up. Refreshing, opening more pages or tabs, and coming back next week all reuse the same ID, so they don't add to the count. Because the ID is the table's primary key, a retried request can't count twice, and thousands of people arriving in the same second can't lose a count: each arrival is its own insert, not a read-then-write of one shared number. 40,000 different browsers show 40,000.
+
+The limit is that it counts browsers, not people. One person on a phone and a laptop counts as 2, and a private window or cleared site data counts as new. Every storage-based counter has this limit, and it's accurate enough for a public number.
+
+**Keeping it cheap and spike-proof**
+
+- Anonymous requests have their own `engage` Lambda capped at 10 copies (at most 10 database connections), plus route throttling. In an extreme spike some heartbeats are dropped and the counters lag; browsing and signed-in actions are unaffected.
+- About 2–3 requests per typical visit. 30k visitors a month add roughly 75k requests.
+- Every minute the publisher adds up the visitor tallies, counts recent `presence` rows, saves both in the one-row `site_stats` table and writes `data/stats/site.json`, so both numbers refresh about once a minute. The page shows that file from the CDN immediately, and each heartbeat response carries the latest numbers, so there's no extra polling.
+- `presence` is an UNLOGGED table: it holds throwaway data, so it skips PostgreSQL's write-ahead log. The publisher deletes rows older than 10 minutes.
+
+**Bots and abuse**
+
+- Only browsers that run the app's JavaScript send heartbeats, so most crawlers and link-preview bots never count. The server also ignores known bot user agents, and the app skips automated browsers (`navigator.webdriver`).
+- A script could invent IDs to inflate the count. WAF limits plus a cap on new counted IDs per IP address (60 an hour, 300 a day, keyed by an HMAC of the IP whose key changes daily) keep that bounded. Over the cap, the browser still works but isn't counted. It's a vanity number, so approximate is acceptable.
+- The path is deliberately neutral: ad blockers block URLs containing words like `track` or `analytics`.
+
+**Privacy:** the privacy policy must mention the anonymous ID. In the EU, storing even an anonymous ID on a device can require consent; if EU traffic matters, ask first and count only after consent.
+
+---
+
+## 5. The publisher
+
+The publisher is the Lambda that turns database state into static files (`src/publisher/run.ts`). It runs inside the VPC, once a minute. Every write that affects a public page also inserts a row into an `outbox` table in the same transaction, so a change can't get lost between the API and the publisher.
+
+| When | What it does |
+|---|---|
+| every run | add up waiting tallies (at most 250,000) into the counters and the hourly/daily tables; refresh Live and the heartbeat pace; apply outbox events (approvals: copy images out, then mark the prompt live; removals: delete its files and images and ask the CDN to forget them; profile edits); write `data/stats/site.json` and `data/stats/prompts.json` if they changed |
+| every 5 minutes, and right after any content change | every feed (5 sorts × 11 type filters, up to 5 pages) and the 4 Trending windows |
+| hourly | "More like this" for a 24th of all prompts (so all of them daily), the sitemap, clean-up (expired rate counters, old hourly stats, upload slots never used) |
+| daily | re-derive like counters from the `likes` table, clear yesterday's view marks, the "prompts waiting" note |
+| weekly | rewrite every prompt page in batches of 200 per run, then delete any public file that no longer matches the database |
+
+Rules it follows:
+
+- **Every file is a pure function of the database**, and a hash of each file's content (without `generatedAt`) is kept in `published_files`, so an unchanged file is never written again. A quiet minute writes nothing.
+- **Outbox events are deleted only after their files are written**, and by ID (an event that commits late isn't lost). A run that fails halfway is redone by the next one. A lease in `app_state` keeps two runs from overlapping.
+- **A prompt appears in lists only once it's live** (`prompts.live_at`, set after its images are copied), so no list ever links to a page or image that isn't there yet.
+- **Public fields only.** Files are built from an explicit allowlist, so private data (email, internal user IDs) can't leak into public JSON.
+- **It reports what it did:** each run logs its timings per step and the files it wrote, and emits a few metrics. Alarms email you if it fails 3 times in 5 minutes or stops running.
+
+### Files it produces
+
+| File | Contents |
+|---|---|
+| `data/feed/<sort>/<type>/<page>.json` | 20 cards per page, up to 5 pages, for trending, underrated, copied, top, new × all and each type |
+| `data/trending/<window>.json` | the top 15 for day, week, month, all time |
+| `data/p/<id>.json` | the full prompt and its "More like this" cards |
+| `data/stats/prompts.json` | `[likes, copies, views]` for every live prompt |
+| `data/stats/site.json` | `{ visitors, live }` |
+| `data/u/<handle>.json` | a creator's profile and cards |
+| `data/search/index.json` | every card, for search and Saved |
+| `og/<id>.html` | link-preview page: title, description, image (all user text escaped) |
+| `sitemap.xml` | every prompt and creator page |
+| `img/<promptId>/<imageId>.webp` and `-t.webp` | approved images, full and card size, cached for a year |
+
+Cards carry no counters; the site merges them in from `data/stats/prompts.json`. Every JSON file starts with `{ "v": 1, "generatedAt": "…" }`. Schemas for all of them are in `src/contract/files.ts`, and the tests check every generated file against them. **There is no public read API at all**, so there's nothing for a scraper to hammer and no anonymous reads on the database.
+
+### Ranking
+
+Defined in `src/core/ranking.ts` (pure functions, unit-tested):
+
+| List | How it's ranked |
+|---|---|
+| **Trending** (home page) | likes + 2 × copies received in the last 7 days, each day worth 80% of the next, plus a boost for new prompts that halves every 12 hours |
+| **Underrated** | among prompts with no more views than the median, the best (likes + 2 × copies) per view; each prompt starts at the site average as if it had 200 views, so one lucky like can't win |
+| **Most copied** · **Top** · **New** | copies · likes · publish time |
+| Trending page: day / week / month / all | likes + 2 × copies received inside the window |
+
+## 6. API
+
+Everything lives under `/api` and takes and returns JSON validated with Zod (`src/contract/schemas.ts`). Errors are `{ error: { code, message, fields? } }`. Anonymous routes identify the browser by an `X-Visitor-Id` header; signed-in routes need the Cognito ID token, checked by API Gateway's JWT authorizer before any Lambda runs.
+
+| Route | Who | Purpose |
+|---|---|---|
+| `POST /api/presence` | anyone | heartbeat: registers the browser, records viewed prompts, returns `{ visitors, live, next }` |
+| `PUT /api/prompts/:id/like` · `DELETE /api/prompts/:id/like` | anyone | like / unlike |
+| `POST /api/prompts/:id/copy` | anyone | count a copy |
+| `POST /api/reports` | anyone | report a prompt |
+| `GET /api/me` · `POST /api/me` · `PATCH /api/me` | creator | my profile (or none yet) and admin flag; create; edit (a new handle at most every 14 days) |
+| `GET /api/handles/:handle` | creator | is this handle free? |
+| `POST /api/uploads` | creator | a 15-minute signed upload form for one image, both sizes |
+| `POST /api/prompts` · `PATCH /api/prompts/:id` · `DELETE /api/prompts/:id` | creator / author | submit; edit while waiting or rejected; withdraw or delete |
+| `GET /api/me/prompts` | creator | my submissions with status, reason and counters |
+| `GET /api/admin/queue` | admin | waiting prompts, oldest first, each with similar published prompts |
+| `POST /api/admin/prompts/:id/approve` · `/reject` · `/remove` | admin | moderation |
+| `GET /api/admin/reports` · `POST /api/admin/reports/:id/resolve` | admin | reports |
+| `POST /api/admin/users/:handle/ban` · `/unban` | admin | block or unblock a creator |
+| `GET /api/health` | anyone | is the API up |
+
+Two Lambdas serve these routes from the same code (`src/http/app.ts`): `engage` the anonymous ones, `api` the rest. Requests are refused unless they carry CloudFront's secret origin header, come from the site itself (not another site), and are under 64 KB.
+
+## 7. Database: RDS for PostgreSQL
+
+### Instance
+
+| Setting | Value | Why |
+|---|---|---|
+| Engine | PostgreSQL 17 or newer | the newest major version has the longest time before an upgrade is forced (see Extended Support in §10) |
+| Instance | `db.t4g.micro` (2 burstable vCPUs, 1 GiB RAM), Single-AZ | the cheapest instance; plenty for a writes-only load |
+| Storage | 20 GB gp3, autoscaling capped at 50 GB | prompts are text, and 20 GB is a lot of text |
+| Backups | automated, 7 days, point-in-time restore | free up to the size of the database |
+| Protection | deletion protection, final snapshot on delete, CDK `RemovalPolicy.RETAIN` | a bad deploy can't delete the data |
+| Maintenance window | a low-traffic hour | minor upgrades restart the database for a few minutes; the site stays browsable |
+| Parameters | `idle_session_timeout` 10 min, `idle_in_transaction_session_timeout` 10 s, `statement_timeout` 5 s for the app role, TLS required | see "Connections" below |
+
+### Network: private, with no NAT gateway
+
+- The database lives in private subnets in 2 Availability Zones and has no public IP. Its security group accepts port 5432 only from the Lambda security group and a CloudShell security group.
+- The Lambdas that need the database (api, presence, publisher, migrate) run in the same subnets.
+- **There is no NAT gateway.** Lambdas inside a VPC can't reach the internet or most AWS APIs. The usual fix, a NAT gateway, costs ~$33/month, more than the database. The design avoids needing one:
+  - The only AWS service the VPC Lambdas call is S3, through a **gateway endpoint, which is free**.
+  - Database logins use **IAM authentication**: each Lambda signs a short-lived login token locally with its own role. There's no secret to fetch and no password stored in the app.
+  - Anything that needs the internet or other AWS APIs (SNS email, the kill switch) runs in small Lambdas **outside** the VPC. When they need data, they invoke a VPC Lambda through the Lambda API.
+- The master password is generated by CDK into Secrets Manager (~$0.40/month) and is only for you, for emergencies. No Lambda reads it.
+- **One-time bootstrap:** from CloudShell, as the master user, create the `migrator` and `app` roles and grant them `rds_iam`. After that, everything uses IAM authentication.
+- **Running SQL by hand:** AWS CloudShell in VPC mode connects from inside the VPC, with `psql` already installed and no extra charge. No bastion server to pay for.
+- Node doesn't trust the RDS certificate authority by default, so the Lambda bundle includes AWS's RDS CA file and TLS verification stays on.
+
+### Connections
+
+A `db.t4g.micro` allows roughly 80–100 connections. Lambda can run many copies of a function at once and each copy holds its own connection, which is the classic way serverless apps take down their database. Here:
+
+- Each Lambda copy opens one connection on first use and reuses it.
+- Reserved concurrency caps the copies: engage 10, api 5, publisher 1, migrate 1. That's at most 17 connections whatever the traffic.
+- Frozen Lambda copies leave idle connections behind. `idle_session_timeout` closes them after 10 minutes, and the app reconnects transparently.
+- No RDS Proxy (~$22/month minimum). The concurrency caps make it unnecessary at this scale.
+
+When the API is at its cap, extra requests are turned away quickly instead of piling onto the database. The app retries likes in the background and shows read-only mode if the problem lasts.
+
+### Schema
+
+The full schema is `migrations/0001_init.sql`. In short:
+
+| Group | Tables |
+|---|---|
+| Content | `users` (Cognito ID, private email, handle, profile, ban), `prompts` (status, text, type, tools, tags, duplicate hash, `live_at`), `prompt_images` (up to 3 per prompt), `uploads` (signed upload slots) |
+| Engagement | `likes` (one per prompt and browser), `tallies` (waiting to be counted), `seen_today` (UNLOGGED), `prompt_stats`, `prompt_stats_hourly` (8 days), `prompt_stats_daily` |
+| Visitors | `visitors`, `presence` (UNLOGGED), `site_stats` (one row), `rate_counters` (UNLOGGED, keys carry their time window) |
+| Moderation | `reports`, `admin_log` |
+| Publishing | `outbox`, `published_files` (content hashes), `prompt_related`, `app_state` (schedule bookmarks, the run lease) |
+
+Notable indexes: a partial unique index on `prompts.content_hash` for waiting and published prompts (no exact duplicates), a trigram index on published bodies (the originality check), partial indexes for the feed and the queue.
+
+### Write patterns
+
+- **Like:** one transaction: browser and IP limits, `INSERT INTO likes … ON CONFLICT DO NOTHING`, and if it's new and within the per-IP limits, one tally row. Unlike is the mirror image.
+- **Submit:** limits (3 waiting, 5 a day), image checks (the files are real WebP within size limits, owned by this creator, unused), then the prompt and its images in one transaction; the unique index on `content_hash` rejects exact duplicates.
+- **Approve:** `UPDATE … SET status = 'published' … WHERE id = … AND status = 'pending'`, a stats row, an outbox row and a log row in one transaction. Two admins approving at once publish it once.
+- **Rate limits** are rows in `rate_counters` whose key includes the time window (e.g. `lk:m:<visitor>:2026-11-14T13:05`), incremented with one upsert.
+
+IDs: prompt IDs are 10 letters and digits (no `-`), so `/p/<slug>-<id>` always splits cleanly and old links keep working if the slug changes.
+
+### Migrations
+
+Numbered SQL files in `migrations/`, applied in order by a small runner (`src/db/migrate.ts`) that records a checksum of each and refuses to continue if an applied file was edited. In AWS, the `migrate` Lambda applies them as the `migrator` role; the deploy script invokes it between the database stack and the app stack. Migrations add before they remove, so the old and new code both work while a deploy is in progress. The one-time role setup (`migrations/bootstrap.sql`) is run by hand as the master user.
+
+---
+
+## 8. Frontend details
+
+**Routes:** `/` (Trending) · `/top` · `/new` · `/p/:slug` · `/u/:handle` · `/search` · `/submit` · `/me` · `/admin` · `/auth/callback`
+
+**Performance budget**
+
+- About 165 KB of gzipped JS on the landing route (measured on the first build; React 19 alone is ~68 KB). Libraries ship as separate long-cached files, and `admin`, `share`, `search` and the animation features load only when needed.
+- Largest Contentful Paint under 2 s on a mid-range phone over 4G.
+- One font file at most (or the system font stack), and an SVG favicon.
+- Example images are WebP made in the browser in two sizes (card and full); grids load the card size. Avatars are generated from the handle, which avoids hotlinking Google profile photos.
+
+**Motion**
+
+- `LazyMotion` with the `domAnimation` feature set and `m.*` components; `MotionConfig reducedMotion="user"` respects the OS setting.
+- Animate `transform` and `opacity` only. Keep `layout` animations to small things (the like button, the tab indicator, toasts), never a feed of 100 cards.
+
+**Correctness**
+
+- Prompt text renders as plain text (`whitespace-pre-wrap`). `dangerouslySetInnerHTML` is never used. If Markdown arrives later, it goes through a sanitizer.
+- A `ChunkLoadError` (a tab left open across a deploy) triggers one automatic reload.
+- If the API keeps answering 429 or 5xx, the app shows a "read-only mode" banner instead of error messages.
+- The main action on a prompt is **Copy**: one tap and a toast.
+
+---
+
+## 9. Security
+
+- **No long-lived AWS keys anywhere.** Locally you use IAM Identity Center (`aws sso login`); CI assumes a role through GitHub OIDC. The root user has MFA and isn't used day to day.
+- **Least privilege:** each Lambda gets only the permissions CDK's `grant*` methods give it.
+- **The database is never on the internet:** private subnets, no public IP, a security group limited to the Lambdas and CloudShell, TLS required, IAM authentication for the app.
+- **Authorization on every write:** API Gateway checks the token; the Lambda checks ownership and the admin group. The only anonymous route is the heartbeat, which can do nothing except record its own visitor ID.
+- **Input limits:** Zod on every input; title ≤ 80 characters, prompt ≤ 8,000, at most 5 tags, 3 images (all in `src/contract/limits.ts`). All SQL goes through parameterized queries, never string concatenation.
+- **Rate limits:** per user, counted in SQL; per IP, in WAF.
+- **Headers:** a Content Security Policy as a `<meta>` tag in `index.html` (custom header policies need a paid CloudFront tier), plus AWS's managed security-headers policy (HSTS, `nosniff`, frame options).
+- **Privacy:** public files are built from an allowlist; email never leaves the `users` table.
+
+**WAF on the Free plan (5 rules)**
+
+1. Per-IP rate limit, e.g. block an IP that makes more than ~2,000 requests in 5 minutes. A real visitor makes 10–30, but keep the limit generous: schools, offices and mobile networks put many people behind one IP.
+2. AWS IP reputation list.
+3. The rest stay spare for later.
+
+Check the default managed rules before launch. Submit a test prompt containing SQL and `<script>`. Prompts legitimately contain code ("write a SQL query that…"), and SQL-injection/XSS body rules would block real submissions. If they fire, set those rules to Count or exclude `POST /api/*`. Parameterized queries and React's escaping already handle those attacks here.
+
+---
+
+## 10. Anticipated problems and how the design handles them
+
+### Traffic and money
+
+| Problem | What we do |
+|---|---|
+| A viral post sends 30k people in a few hours | Reads never reach Lambda or the database; the CDN serves files. The database sees signed-in writes, visitor heartbeats and one publisher run per minute. |
+| The header counters need a request from every visitor | One tiny heartbeat per visible minute, on a separate Lambda capped at 5 copies, so it can't starve likes or the database. Under extreme load the counters lag; nothing else is affected (§4.6). |
+| A spike or attack produces a bill you can't pay | RDS is a fixed price, so a flood can slow writes but can't raise its bill. The CloudFront flat-rate plan never charges overages, and WAF-blocked requests don't count against it. API Gateway throttling and Lambda reserved concurrency cap the rest. Budgets alerts sit a few dollars above the expected total, plus a **kill switch**: a budget alert triggers a Lambda that sets API throttling to 0, so the site turns read-only but stays up. Billing data lags by hours, so the kill switch is a backstop, not the main defense. |
+| Cache-busting requests like `/data/feed.json?x=123` to force origin hits | The managed caching policy ignores query strings, so these are still cache hits. There's no read API to target. |
+| The database costs ~$14/month even with zero visitors | Sign-up credits cover the first months. Develop against PostgreSQL in Docker, not a second RDS instance. Once you know you're keeping it, a 1-year reserved instance lowers the price. |
+| Lambdas in a VPC lose internet access, and the usual fix (a NAT gateway) costs ~$33/month | No NAT: a free S3 gateway endpoint, IAM login tokens signed locally, and anything internet-facing done by Lambdas outside the VPC (§7). |
+| Too many Lambda copies exhaust PostgreSQL's ~80–100 connections | Reserved concurrency (api 20, presence 5, publisher 1), one reused connection per copy, `idle_session_timeout` for leftovers (§7). |
+| New AWS accounts can start with a Lambda concurrency limit as low as 10 | Request 1,000 in Service Quotas before launch. Setting reserved concurrency needs it too. |
+| The PostgreSQL major version reaches the end of RDS standard support, and RDS automatically adds Extended Support fees (~$0.10 per vCPU-hour, about $146/month on a 2-vCPU micro, 10× the instance price) | Start on the newest major version and upgrade before its end-of-support date. Put a calendar reminder in now; for PostgreSQL 17 it's years away. |
+| RDS `t4g` instances bill extra if the CPU stays high for a long time | Static-first keeps CPU low; an alarm on the CPU credit balance catches surprises. |
+| AWS "Free plan" accounts close after 6 months or when credits run out, and can't subscribe to CloudFront flat-rate plans | Upgrade the account to the **Paid plan** with "Upgrade plan" in the console (not by joining an AWS Organization, which ends the credits). Remaining credits and always-free allowances still apply. |
+| Auth costs money above 10k monthly active users | Lite is the cheapest Cognito tier (about $0.0055 per MAU above 10k). Only signed-in users count, and browsing doesn't need sign-in. The API only checks standard JWTs and `users` has its own IDs, so another OIDC provider can replace Cognito later. |
+| CloudWatch keeps logs forever by default, and storage slowly adds up | 14-day retention, set in CDK. |
+| Leaked AWS keys lead to a crypto-mining bill (the classic student disaster) | There are no access keys to leak: SSO locally, OIDC in CI. |
+
+### Data and UX correctness
+
+| Problem | What we do |
+|---|---|
+| CDN counts lag 1–2 minutes, and an optimistic +1 could be counted twice | `generatedAt` on every file; local deltas are dropped once a newer file arrives. |
+| Double likes from double taps, two tabs or retries | Primary key on (user, prompt) + `ON CONFLICT DO NOTHING`; idempotent `PUT`/`DELETE`. |
+| The first API call after a quiet period is slow (Lambda cold start plus a new database connection, ~0.5–1 s) | Optimistic UI hides it for likes; a small bundle on arm64 keeps it short. No paid provisioned concurrency. |
+| Feeds silently stop updating | The outbox keeps the work until a run succeeds; the outbox-age alarm also fires if the publisher stops reporting. |
+| Ranking by total likes buries new prompts forever | Time-decayed Trending on the home page, a New tab, Top by window. The formula is code, so it can be retuned any time. |
+| A deploy deletes JS chunks that an open tab still needs (`ChunkLoadError`) | Old hashed assets are never deleted on deploy; the app reloads once on a chunk error. |
+| The snapshot format changes while old and new app versions are both live | A `v` field, additive changes only, and the backend deploys before the frontend. |
+| Shared links show a generic card on X, WhatsApp or Discord because the SPA has no per-page meta tags | An `og/<id>.html` page per prompt, served only to link-preview bots. Search engines get the normal app plus `sitemap.xml`, so it's not cloaking. |
+| SPA fallback through custom error pages would break API errors | Routing happens in a CloudFront Function instead. |
+| A mega-viral prompt gets a burst of likes on one row | Each like holds that row's lock for about a millisecond, so hundreds per second are fine on a micro. If it's ever needed: drop the counter column and let the publisher count likes instead. |
+| Full-text search without a search server | MiniSearch in the browser over `data/search/index.json`, loaded only when someone searches. When the index passes ~1 MB compressed (roughly 15k prompts), switch to PostgreSQL's built-in full-text search behind a cached, rate-limited endpoint. |
+| Ad blockers block requests to URLs that look like analytics, so counters undercount | The heartbeat uses a neutral path (`/api/presence`), not `/track` or `/analytics`. |
+
+### Abuse and moderation
+
+| Problem | What we do |
+|---|---|
+| Spam submissions flood your review queue | Sign-in required; at most 5 submissions a day and 3 pending per user; duplicate check; strict length and format rules auto-reject junk before you see it. |
+| You're the only reviewer and the queue explodes after a viral day | A keyboard-driven review screen and a daily pending-count email. Later: auto-approve trusted users (several approved prompts, no rejections) and an AI pre-screen. Treat the AI only as a flag: submissions are literally prompts, and some will try prompt injection on it. |
+| Gray-area content (jailbreaks, NSFW, prompts about real people) gets judged inconsistently | A written content policy before launch; every rejection reason points to a section of it. |
+| Like manipulation with fake accounts | Google-only sign-in, per-IP WAF limits, per-user limits. Later: discount likes from brand-new accounts and flag sudden bursts. |
+| Scripts inflate the Visitors counter with made-up IDs | Bot filters, WAF limits and a cap on new IDs per IP (§4.6). It's a vanity number, so approximate is acceptable. |
+| An approved prompt gets edited into spam | Published prompts can't be edited in v1. |
+| XSS through prompt text, profiles or link previews | Plain-text rendering, React's escaping, CSP. |
+| Personal data ends up in public files | Allowlist serializer; email lives only in the private `users` table. |
+| Comment spam (when comments arrive) | Rate limits, 1,000-character cap, non-clickable links, report, delete and ban. |
+| People repost someone else's prompt | Exact-duplicate check at submit; a report flow for near-duplicates; the terms state the license for submissions (e.g. CC BY 4.0) and require attribution. |
+
+### Operations
+
+| Problem | What we do |
+|---|---|
+| A CDK refactor or `cdk destroy` deletes the database or the user pool | Deletion protection and `RemovalPolicy.RETAIN` on both; a final snapshot and 7 days of point-in-time backups for the database. |
+| A deploy runs new code against an old schema, or old code against a new one | Migrations add before they remove; CI runs them before the new API goes live. |
+| Database maintenance or an Availability Zone outage (Single-AZ) | Reads keep working from the CDN; writes pause and the app shows read-only mode. The maintenance window is set to a quiet hour. Multi-AZ would double the price, so not now. |
+| You need to run SQL by hand against a private database | CloudShell in VPC mode, with `psql`, at no charge. |
+| TLS errors when the Lambda connects ("self-signed certificate in certificate chain") | Bundle AWS's RDS CA certificates with the Lambda. |
+| Some Cognito user pool settings (sign-in identifiers, required attributes) can't be changed after creation | Keep them minimal: email only, nothing else required. |
+| Cognito's built-in email sender has a small daily cap | Google-only sign-in sends no email. Add Amazon SES if email or one-time-code sign-in is ever added. |
+| Google's consent screen says "continue to amazoncognito.com", which looks like phishing | Set up a custom auth domain (`auth.<your-domain>`) before launch. |
+| Storing an anonymous visitor ID on people's devices falls under privacy rules | The privacy policy discloses it. In the EU it may need consent; if EU traffic matters, ask first and count only after consent (§4.6). |
+
+---
+
+## 11. Cost estimate
+
+us-east-1 prices, checked 2026-11-11, with the account on the Paid plan. Charges come out of sign-up credits first; check their expiry date in the Billing console.
+
+**Fixed: runs 24/7, the same at 0 or 30k visitors**
+
+| Item | Per month |
+|---|---|
+| RDS for PostgreSQL `db.t4g.micro`, Single-AZ | ~$11.70 |
+| 20 GB gp3 storage | ~$2.30 |
+| Automated backups (up to the database's size) | $0 |
+| Master password secret (Secrets Manager) | ~$0.40 |
+| VPC, subnets, S3 gateway endpoint | $0 |
+| **Fixed total** | **~$14.40** |
+
+**Usage-based**
+
+| Service | Idle | 30k visitors in a month | Notes |
+|---|---|---|---|
+| CloudFront (flat-rate Free plan) | $0 | $0 (~0.5M requests including heartbeats, ~10 GB) | allowance 1M requests + 100 GB/month; a first spike up to 3× is tolerated |
+| S3 | $0 | ~$0.10–0.50 | publisher uploads + cache-miss reads; storage offset by the plan's 5 GB credit |
+| Lambda | $0 | $0 (~175k invocations: API, ~75k heartbeats, the per-minute publisher) | always free: 1M requests + 400k GB-seconds a month |
+| API Gateway HTTP API | $0 | ~$0.15 | $1 per million requests |
+| Cognito (Lite) | $0 | $0 | 10k MAU free |
+| CloudWatch, SNS, Scheduler, Budgets | $0 | $0 | within free tiers |
+| Route 53 hosted zone | $0 | $0 | covered once attached to the CloudFront plan |
+| **Usage total** | **$0** | **< $1** | |
+
+Plus a domain, about $10–15/year.
+
+**When it starts costing more**
+
+- **More than ~1M requests a month, sustained** (roughly 70–80k visitors a month, heartbeats included): move to CloudFront Pro ($15/month, 10M requests), or switch the distribution to pay-as-you-go, which is free up to 10M requests and 1 TB but loses the no-overage guarantee.
+- **More than 10k signed-in users a month:** Cognito costs about $5.50 per extra 1,000.
+- **The database outgrows a micro** (sustained high CPU or memory pressure; unlikely with static-first): `db.t4g.small` roughly doubles the instance price.
+
+You'll see each of these coming: CloudFront emails you at 50%, 80% and 100% of the allowance, and CloudWatch alarms watch the database.
+
+---
+
+## 12. Repository layout
+
+Two repositories: the frontend (`underrated-prompt-frontend`) and this one:
+
+```text
+Underrated-prompt-backend/
+├── src/
+│   ├── contract/     # schemas and types shared with the frontend (requests, replies, public files)
+│   ├── core/         # rules with no I/O: ranking, related prompts, limits, IDs, WebP checks
+│   ├── db/           # PGlite and node-postgres adapters, migration runner, one query module per area
+│   ├── services/     # the actions: engagement, profiles, uploads, prompts, moderation
+│   ├── http/         # routes and middleware (Hono), sign-in checks
+│   ├── publisher/    # the publisher run, file writer, link-preview and sitemap pages
+│   ├── storage/      # S3, or a local folder in development
+│   ├── lambda/       # entry points: engage, api, publisher, migrate, ops
+│   └── dev/          # local server, demo data, scripts
+├── migrations/       # numbered .sql files, plus the one-time bootstrap
+├── infra/            # AWS CDK: data stack (network, database) and app stack (everything else)
+├── scripts/          # Lambda bundles, deploy, smoke test, load test, scale rehearsal
+├── test/             # Vitest
+└── docs/             # this file, RUNBOOK.md
+```
+
+## 13. Environments and delivery
+
+- **Local, day to day:** `npm run dev` in the backend starts everything on port 8787 with PGlite: the API, the publisher (every 15 seconds), signed uploads, a dev sign-in, and the 24 demo prompts. The frontend's Vite server proxies `/api`, `/data`, `/img` and `/og` to it. Nothing in AWS is involved.
+- **AWS:** `prod` only to start. A cloud test stage later would get its own database on the same RDS instance rather than a second instance.
+- **CI, on every push and PR:** install, typecheck, lint, tests (PGlite, and again against a PostgreSQL 18 service container), the Lambda bundles, `cdk synth`.
+- **Deploy:** `npm run deploy` from your machine (`scripts/deploy.ts`): read-only checks, your confirmation, then the data stack → migrations → the app stack. The frontend is uploaded with `npm run deploy -- frontend`. A GitHub Actions deploy through an OIDC role can replace this once things are stable.
+- **Before launch,** run the load test against the deployed API (`npm run loadtest -- --base https://…`), not against CloudFront's cache.
+
+## 14. Build order
+
+The backend was built in the phases of [BACKEND_PLAN.md](../BACKEND_PLAN.md) §4: setup, contract, database, anonymous actions, creators, admin, publisher, local environment, AWS setup as code, frontend hookup. Before the first deploy, the account setup from the proposal still applies: Paid plan, root MFA, an IAM Identity Center user, a Lambda concurrency increase request, and the domain if you want one.
+
+## 15. Later (deliberately not in v1)
+
+- Comments, Skills, prompt of the day, "still works?" votes.
+- Emails to creators (approved, rejected), self-service account deletion and data export.
+- **Server-side search** with PostgreSQL full-text search, and splitting the search and stats files, once the catalog passes about 3,000 prompts (at 10,000 the search index is about 7 MB before compression).
+- Collections, notifications, generated per-prompt preview images.
+- AI-assisted pre-screening of submissions (as a flag only; see §10).
+
+## 16. Alternatives considered
+
+| Option | Why not, for now |
+|---|---|
+| DynamoDB (the earlier plan) | Close to $0 and scales without limits, but this data is relational (users, prompts, likes, comments, reports), and SQL makes rankings, moderation queries and ad-hoc analysis much simpler. Switched to RDS PostgreSQL, at ~$14/month after credits. |
+| Aurora DSQL | Serverless and PostgreSQL-compatible, with an always-free allowance (100k DPUs + 1 GB a month) and no VPC to manage: the cheapest SQL option on AWS. Not chosen because RDS is plain PostgreSQL and DSQL is a subset (optimistic concurrency means conflicting transactions must retry, and some PostgreSQL features are missing). Worth revisiting if the RDS bill matters. |
+| Aurora Serverless v2 | Can pause to zero when idle, but waking up takes about 15 seconds, so the first write after a quiet spell hangs. Costs more than a micro instance while running. |
+| RDS Proxy | Pools connections but costs ~$22/month minimum. Capped Lambda concurrency does the same job for free at this scale. |
+| NAT gateway, or a public database endpoint | A NAT gateway is ~$33/month; a public endpoint puts the database on the internet. The VPC design in §7 needs neither. |
+| Next.js with server rendering on Vercel | Compute on every page view. The Hobby plan is for non-commercial use only and pauses projects that hit its limits. Reaching a private AWS database from Vercel is awkward and insecure. Static files + snapshots give the same speed with no per-view compute. If you still prefer Vercel, the frontend is a static build that deploys there unchanged; you'd proxy `/api` and `/data` to CloudFront. |
+| Amplify Hosting | Pay-per-GB after credits, with no overage cap. CloudFront's Free plan covers the same thing for $0. |
+| EC2 or containers | Has to be sized for the peak and paid for around the clock, and a spike can still knock it over. |
+| GraphQL / AppSync, WebSockets | Reads are static files, and a minute or two of freshness doesn't need real-time. |
+| OpenSearch | Hundreds of dollars a month at minimum; PostgreSQL full-text search covers this site's needs. |
+
+---
+
+## 17. Pricing sources
+
+Checked 2026-11-11. Prices and free tiers change, so recheck before relying on them.
+
+- [CloudFront flat-rate plans](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html): allowances, features per tier, eligibility
+- [CloudFront pricing](https://aws.amazon.com/cloudfront/pricing/)
+- [AWS Free Tier](https://aws.amazon.com/free/), its [FAQ](https://aws.amazon.com/free/faqs/) and [database offers](https://aws.amazon.com/free/database/): Free vs Paid account plans, credits
+- [RDS for PostgreSQL pricing](https://aws.amazon.com/rds/postgresql/pricing/)
+- [RDS Proxy pricing](https://aws.amazon.com/rds/proxy/pricing/)
+- [Estimating RDS Extended Support charges](https://aws.amazon.com/blogs/aws-cloud-financial-management/estimating-the-charges-for-amazon-rds-extended-support)
+- [Aurora DSQL pricing](https://aws.amazon.com/rds/aurora/dsql/pricing/)
+- [Cognito pricing](https://aws.amazon.com/cognito/pricing/): Lite and Essentials tiers, free tier
+- [Lambda quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html): reduced limits for new accounts
+- [CloudFront managed origin request policies](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-origin-request-policies.html): `AllViewerExceptHostHeader`
+- [CloudShell in a VPC, connecting to RDS](https://aws.amazon.com/blogs/database/connect-to-amazon-rds-for-db2-using-aws-cloudshell)
+- [Vercel Hobby plan](https://vercel.com/docs/plans/hobby)

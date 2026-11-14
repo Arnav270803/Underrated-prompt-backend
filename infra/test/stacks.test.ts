@@ -1,0 +1,260 @@
+/**
+ * Checks on the AWS templates, without deploying anything: no NAT gateway, a private and protected
+ * database, private buckets, least-privilege Lambdas, the API's auth and throttles, the CDN routing.
+ */
+import { App } from 'aws-cdk-lib'
+import { Match, Template } from 'aws-cdk-lib/assertions'
+import * as lambda from 'aws-cdk-lib/aws-lambda'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { AppStack } from '../app-stack'
+import { DataStack } from '../data-stack'
+import { ROUTER_SOURCE } from '../router'
+import { readSettings } from '../settings'
+
+const code = () => lambda.Code.fromInline('export const handler = async () => ({})')
+
+function synth(context: Record<string, string> = {}) {
+  const app = new App({
+    context: { stage: 'test', googleClientId: 'google-client-id', alertEmail: 'alerts@example.com', ...context },
+  })
+  const settings = readSettings(app)
+  const env = { account: '123456789012', region: 'us-east-1' }
+  const data = new DataStack(app, 'Data', { env, settings, code })
+  const site = new AppStack(app, 'App', { env, settings, data, code })
+  return { data: Template.fromStack(data), app: Template.fromStack(site) }
+}
+
+type Resources = Record<string, { Type: string; Properties?: Record<string, unknown> }>
+
+/** Every IAM action granted (inline policies) to the role of the function whose logical ID starts with `prefix`. */
+function actionsOf(template: Template, prefix: string): string[] {
+  const resources = template.toJSON().Resources as Resources
+  const fnId = Object.keys(resources).find(
+    (id) => id.startsWith(prefix) && resources[id]!.Type === 'AWS::Lambda::Function',
+  )
+  expect(fnId, `function ${prefix}`).toBeDefined()
+  const roleRef = (resources[fnId!]!.Properties!.Role as { 'Fn::GetAtt': [string, string] })['Fn::GetAtt'][0]
+  const actions: string[] = []
+  for (const resource of Object.values(resources)) {
+    if (resource.Type !== 'AWS::IAM::Policy') continue
+    const roles = (resource.Properties!.Roles as Array<{ Ref: string }>).map((r) => r.Ref)
+    if (!roles.includes(roleRef)) continue
+    const statements = (resource.Properties!.PolicyDocument as { Statement: Array<{ Action: string | string[] }> })
+      .Statement
+    for (const s of statements) actions.push(...(Array.isArray(s.Action) ? s.Action : [s.Action]))
+  }
+  return [...new Set(actions)].sort()
+}
+
+describe('AWS setup', () => {
+  let t: ReturnType<typeof synth>
+  beforeAll(() => {
+    t = synth()
+  }, 60_000)
+
+  it('has no NAT gateway and no internet gateway; S3 is reached through a free gateway endpoint', () => {
+    t.data.resourceCountIs('AWS::EC2::NatGateway', 0)
+    t.data.resourceCountIs('AWS::EC2::InternetGateway', 0)
+    t.data.hasResourceProperties('AWS::EC2::VPCEndpoint', { VpcEndpointType: 'Gateway' })
+  })
+
+  it('keeps the database private, encrypted, backed up and protected from deletion', () => {
+    t.data.hasResource('AWS::RDS::DBInstance', {
+      DeletionPolicy: 'Retain',
+      Properties: Match.objectLike({
+        Engine: 'postgres',
+        DBInstanceClass: 'db.t4g.micro',
+        PubliclyAccessible: false,
+        StorageEncrypted: true,
+        DeletionProtection: true,
+        EnableIAMDatabaseAuthentication: true,
+        BackupRetentionPeriod: 7,
+        MultiAZ: false,
+      }),
+    })
+    t.data.hasResourceProperties('AWS::RDS::DBParameterGroup', {
+      Parameters: Match.objectLike({ 'rds.force_ssl': '1' }),
+    })
+  })
+
+  it('lets only the Lambdas and CloudShell reach the database', () => {
+    const resources = t.data.toJSON().Resources as Resources
+    const dbGroup = Object.entries(resources).find(
+      ([, r]) =>
+        r.Type === 'AWS::EC2::SecurityGroup' && String(r.Properties?.GroupDescription).startsWith('PostgreSQL'),
+    )!
+    const ingress = Object.values(resources).filter(
+      (r) => r.Type === 'AWS::EC2::SecurityGroupIngress' && JSON.stringify(r.Properties?.GroupId).includes(dbGroup[0]),
+    )
+    expect(ingress).toHaveLength(2)
+    for (const rule of ingress) {
+      expect(rule.Properties).toMatchObject({ FromPort: 5432, ToPort: 5432, IpProtocol: 'tcp' })
+      expect(rule.Properties?.SourceSecurityGroupId).toBeDefined()
+      expect(rule.Properties?.CidrIp).toBeUndefined()
+    }
+  })
+
+  it('keeps both buckets private', () => {
+    t.app.resourceCountIs('AWS::S3::Bucket', 2)
+    t.app.allResourcesProperties('AWS::S3::Bucket', {
+      PublicAccessBlockConfiguration: {
+        BlockPublicAcls: true,
+        BlockPublicPolicy: true,
+        IgnorePublicAcls: true,
+        RestrictPublicBuckets: true,
+      },
+    })
+  })
+
+  it('gives each Lambda only the permissions it uses', () => {
+    const engage = actionsOf(t.app, 'Engage')
+    expect(engage).toEqual(['rds-db:connect'])
+
+    const api = actionsOf(t.app, 'ApiFunction')
+    expect(api).toContain('rds-db:connect')
+    expect(api.filter((a) => !a.startsWith('s3:') && a !== 'rds-db:connect')).toEqual([])
+
+    const publisher = actionsOf(t.app, 'Publisher')
+    expect(publisher).toContain('rds-db:connect')
+    expect(publisher.filter((a) => !a.startsWith('s3:') && a !== 'rds-db:connect')).toEqual([])
+
+    const ops = actionsOf(t.app, 'Ops')
+    expect(ops).not.toContain('rds-db:connect')
+    expect(ops).toEqual(expect.arrayContaining(['cloudfront:CreateInvalidation', 'apigateway:PATCH', 'sns:Publish']))
+
+    expect(actionsOf(t.data, 'Migrate')).toEqual(['rds-db:connect'])
+  })
+
+  it('scopes S3 access by folder: the API never touches the site bucket', () => {
+    const resources = t.app.toJSON().Resources as Resources
+    const apiFn = Object.entries(resources).find(
+      ([id, r]) => id.startsWith('ApiFunction') && r.Type === 'AWS::Lambda::Function',
+    )!
+    const role = (apiFn[1].Properties!.Role as { 'Fn::GetAtt': [string] })['Fn::GetAtt'][0]
+    const policies = Object.values(resources).filter(
+      (r) => r.Type === 'AWS::IAM::Policy' && JSON.stringify(r.Properties?.Roles).includes(role),
+    )
+    const text = JSON.stringify(policies)
+    expect(text).toContain('/uploads/*')
+    expect(text).not.toContain('SiteBucket')
+  })
+
+  it('caps database connections with reserved concurrency (under 20 in total)', () => {
+    const resources = { ...(t.data.toJSON().Resources as Resources), ...(t.app.toJSON().Resources as Resources) }
+    const reserved = Object.values(resources)
+      .filter((r) => r.Type === 'AWS::Lambda::Function' && r.Properties?.VpcConfig)
+      .map((r) => Number(r.Properties?.ReservedConcurrentExecutions ?? Number.NaN))
+    expect(reserved.every((n) => n > 0)).toBe(true)
+    expect(reserved.reduce((a, b) => a + b, 0)).toBeLessThan(20)
+  })
+
+  it('needs a Cognito token for everything except the anonymous routes', () => {
+    t.app.hasResourceProperties('AWS::ApiGatewayV2::Route', {
+      RouteKey: 'ANY /api/{proxy+}',
+      AuthorizationType: 'JWT',
+    })
+    const routes = Object.values(t.app.toJSON().Resources as Resources).filter(
+      (r) => r.Type === 'AWS::ApiGatewayV2::Route',
+    )
+    const anonymous = ['POST /api/presence', 'PUT /api/prompts/{id}/like', 'POST /api/reports', 'GET /api/health']
+    for (const key of anonymous) {
+      const route = routes.find((r) => r.Properties?.RouteKey === key)
+      expect(route, key).toBeDefined()
+      expect(route!.Properties?.AuthorizationType ?? 'NONE', key).toBe('NONE')
+    }
+    t.app.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+      DefaultRouteSettings: { ThrottlingRateLimit: 100, ThrottlingBurstLimit: 200 },
+      RouteSettings: { 'ANY /api/{proxy+}': { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 40 } },
+    })
+  })
+
+  it('sends /api/* through CloudFront uncached, with the secret origin header, behind the firewall', () => {
+    t.app.hasResourceProperties('AWS::CloudFront::Distribution', {
+      DistributionConfig: Match.objectLike({
+        WebACLId: Match.anyValue(),
+        CacheBehaviors: [
+          Match.objectLike({
+            PathPattern: '/api/*',
+            CachePolicyId: '4135ea2d-6df8-44a3-9df3-4b5a84be39ad', // CachingDisabled
+            OriginRequestPolicyId: 'b689b0a8-53d0-40ab-baf2-68738e2966ac', // AllViewerExceptHostHeader
+          }),
+        ],
+        Origins: Match.arrayWith([
+          Match.objectLike({
+            OriginCustomHeaders: [Match.objectLike({ HeaderName: 'X-Origin-Verify' })],
+          }),
+        ]),
+      }),
+    })
+    t.app.hasResourceProperties('AWS::WAFv2::WebACL', {
+      Scope: 'CLOUDFRONT',
+      Rules: Match.arrayWith([
+        Match.objectLike({
+          Statement: { RateBasedStatement: Match.objectLike({ Limit: 2000, AggregateKeyType: 'IP' }) },
+        }),
+      ]),
+    })
+  })
+
+  it('runs the publisher every minute and wires the kill switch to the budget', () => {
+    t.app.hasResourceProperties('AWS::Scheduler::Schedule', { ScheduleExpression: 'rate(1 minute)' })
+    t.app.hasResourceProperties('AWS::Budgets::Budget', {
+      Budget: Match.objectLike({ CostTypes: { IncludeCredit: false, IncludeRefund: false } }),
+    })
+    t.app.hasResourceProperties('AWS::SNS::Subscription', { Protocol: 'lambda' })
+  })
+
+  it('builds without Google sign-in configured yet, and without per-pool caps on a new account', () => {
+    const bare = synth({ googleClientId: '', lambdaCaps: 'false', waf: 'false' })
+    bare.app.resourceCountIs('AWS::Cognito::UserPoolIdentityProvider', 0)
+    bare.app.resourceCountIs('AWS::WAFv2::WebACL', 0)
+    const fns = Object.values(bare.app.toJSON().Resources as Resources).filter(
+      (r) => r.Type === 'AWS::Lambda::Function' && r.Properties?.VpcConfig,
+    )
+    expect(fns.every((r) => r.Properties?.ReservedConcurrentExecutions === undefined)).toBe(true)
+  }, 60_000)
+})
+
+describe('CloudFront routing function', () => {
+  const handler = new Function(`${ROUTER_SOURCE}; return handler`)() as (event: unknown) => { uri: string }
+  const route = (uri: string, agent = 'Mozilla/5.0 Chrome/142') =>
+    handler({ request: { uri, headers: { 'user-agent': { value: agent } } } }).uri
+
+  it('serves files as they are', () => {
+    expect(route('/data/feed/trending/all/1.json')).toBe('/data/feed/trending/all/1.json')
+    expect(route('/img/AbCdEfGh12/XyZ0123456.webp')).toBe('/img/AbCdEfGh12/XyZ0123456.webp')
+    expect(route('/assets/index-3f9a.js')).toBe('/assets/index-3f9a.js')
+    expect(route('/sitemap.xml')).toBe('/sitemap.xml')
+    expect(route('/robots.txt')).toBe('/robots.txt')
+  })
+
+  it('sends app pages to index.html', () => {
+    for (const uri of [
+      '/',
+      '/trending',
+      '/u/lena.makes',
+      '/u/ana.draws.json',
+      '/share',
+      '/share/k7Qp2xRm4T',
+      '/p/cinematic-travel-portrait-k7Qp2xRm4T',
+    ]) {
+      expect(route(uri)).toBe('/index.html')
+    }
+  })
+
+  it('gives link-preview bots the preview page', () => {
+    for (const agent of [
+      'Twitterbot/1.0',
+      'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+      'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)',
+      'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)',
+      'WhatsApp/2.23.20.0',
+      'LinkedInBot/1.0',
+      'TelegramBot (like TwitterBot)',
+    ]) {
+      expect(route('/p/cinematic-travel-portrait-k7Qp2xRm4T', agent), agent).toBe('/og/k7Qp2xRm4T.html')
+    }
+    // Only prompt pages have previews.
+    expect(route('/trending', 'Twitterbot/1.0')).toBe('/index.html')
+  })
+})

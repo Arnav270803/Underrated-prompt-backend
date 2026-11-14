@@ -1,0 +1,71 @@
+/**
+ * Deploy settings, from CDK context (`cdk.json`, or `-c key=value` on the command line).
+ * Everything has a safe default except the Google client ID, which you create in Google Cloud Console.
+ */
+import type { App } from 'aws-cdk-lib'
+
+export interface Settings {
+  stage: string
+  /** The site's own domain, e.g. "underratedprompts.com". Without one, the site uses the CloudFront address. */
+  domain?: string
+  /** An ACM certificate in us-east-1 for `domain`. */
+  certificateArn?: string
+  /** Where alarms, budget alerts and the daily "prompts waiting" note go. */
+  alertEmail?: string
+  /** Google sign-in client. Without it the stack deploys, but nobody can sign in yet. */
+  googleClientId?: string
+  /** Secrets Manager secret holding the Google client secret (a plain string). */
+  googleSecretName: string
+  /** The Cognito sign-in address: https://<prefix>.auth.us-east-1.amazoncognito.com (must be unique). */
+  authDomainPrefix: string
+  /** The firewall on CloudFront (per-IP rate limit + AWS IP reputation list). Included in the flat-rate plans. */
+  waf: boolean
+  /** Reserved concurrency per Lambda pool. Turn off while the account's Lambda limit is still the new-account 10. */
+  lambdaCaps: boolean
+  /** Monthly budget: an email at this amount... */
+  budgetUsd: number
+  /** ...and the kill switch (API throttled to 0) at this one. */
+  killSwitchUsd: number
+  /** Extra sign-in return addresses, e.g. "http://localhost:5173" to try real sign-in from a local frontend. */
+  extraOrigins: string[]
+}
+
+export function readSettings(app: App): Settings {
+  const get = (key: string): string | undefined => {
+    const value = app.node.tryGetContext(key)
+    return value === undefined || value === null || value === '' ? undefined : String(value)
+  }
+  const stage = get('stage') ?? 'prod'
+  if (!/^[a-z][a-z0-9-]{1,15}$/.test(stage)) throw new Error(`Invalid stage "${stage}"`)
+  return {
+    stage,
+    domain: get('domain'),
+    certificateArn: get('certificateArn'),
+    alertEmail: get('alertEmail'),
+    googleClientId: get('googleClientId'),
+    googleSecretName: get('googleSecretName') ?? `underrated/${stage}/google-client-secret`,
+    authDomainPrefix: get('authDomainPrefix') ?? `underrated-prompts-${stage}`,
+    waf: get('waf') !== 'false',
+    lambdaCaps: get('lambdaCaps') !== 'false',
+    budgetUsd: Number(get('budgetUsd') ?? 20),
+    killSwitchUsd: Number(get('killSwitchUsd') ?? 30),
+    extraOrigins: (get('extraOrigins') ?? '').split(',').filter(Boolean),
+  }
+}
+
+/** SSM parameters the deploy script creates once with random values (free "standard" parameters). */
+export function parameterNames(stage: string) {
+  return {
+    ipHashSecret: `/underrated/${stage}/ip-hash-secret`,
+    originSecret: `/underrated/${stage}/origin-verify-secret`,
+  }
+}
+
+/** The API's normal throttles (requests a second, burst). The kill switch sets them to 0. */
+export const THROTTLES = {
+  default: { rate: 100, burst: 200 },
+  routes: { 'ANY /api/{proxy+}': { rate: 20, burst: 40 } },
+} as const
+
+/** Reserved concurrency per pool: together under 20 database connections. */
+export const CAPS = { engage: 10, api: 5, publisher: 1, migrate: 1 } as const
