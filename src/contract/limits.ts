@@ -1,0 +1,38 @@
+/**
+ * Content limits shared with the frontend form. (Abuse and rate limits live in src/core/limits.ts.)
+ */
+export const CONTENT_LIMITS = {
+  title: { min: 5, max: 80 },
+  body: { min: 20, max: 8000 },
+  whatItDoes: { min: 10, max: 200 },
+  sampleOutput: 2000,
+  tips: 500,
+  settings: 120,
+  alt: 200,
+  tags: 5,
+  tagLength: 24,
+  tools: 6,
+  images: 3,
+  handle: { min: 3, max: 24 },
+  displayName: 40,
+  bio: 160,
+  links: 3,
+  linkLength: 300,
+  reportNote: 500,
+  moderationReason: 300,
+  viewedPerHeartbeat: 20,
+} as const
+
+/** Images arrive as two WebP files made in the browser: a card-size thumbnail and the full image. */
+export const IMAGE_LIMITS = {
+  contentType: 'image/webp',
+  full: { maxSide: 1600, maxBytes: 1_500_000 },
+  thumb: { maxSide: 640, maxBytes: 300_000 },
+} as const
+
+export const FEED_LIMITS = {
+  pageSize: 20,
+  maxPages: 5,
+  trendingSize: 15,
+  related: 5,
+} as const

@@ -1,0 +1,57 @@
+{
+  "name": "underrated-prompt-backend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "tsx src/dev/server.ts",
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:migrate": "tsx src/dev/migrate.ts",
+    "publish:once": "tsx src/dev/publish-once.ts",
+    "build:lambdas": "node scripts/build-lambdas.mjs",
+    "sync:contract": "node scripts/sync-contract.mjs",
+    "smoke": "tsx scripts/smoke.ts",
+    "loadtest": "tsx scripts/loadtest.ts",
+    "rehearse": "tsx scripts/rehearse.ts",
+    "synth": "npm run build:lambdas && cdk synth --quiet",
+    "deploy": "tsx scripts/deploy.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-apigatewayv2": "^3.1169.0",
+    "@aws-sdk/client-cloudfront": "^3.1169.0",
+    "@aws-sdk/client-lambda": "^3.1169.0",
+    "@aws-sdk/client-s3": "^3.1169.0",
+    "@aws-sdk/client-sns": "^3.1169.0",
+    "@aws-sdk/rds-signer": "^3.1169.0",
+    "@aws-sdk/s3-presigned-post": "^3.1169.0",
+    "@aws-sdk/s3-request-presigner": "^3.1169.0",
+    "@hono/node-server": "^2.1.8",
+    "hono": "^4.13.18",
+    "jose": "^6.2.17",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.7",
+    "@electric-sql/pglite": "^0.5.16",
+    "@types/aws-lambda": "^8.10.164",
+    "@types/node": "^26.6.6",
+    "@types/pg": "^8.23.1",
+    "autocannon": "^9.0.0",
+    "aws-cdk": "^2.1148.1",
+    "aws-cdk-lib": "^2.277.0",
+    "constructs": "^10.8.1",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

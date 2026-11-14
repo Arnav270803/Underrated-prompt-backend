@@ -1,0 +1,91 @@
+/**
+ * Fixed lists shared by the backend and the frontend.
+ * Edit here, then run `npm run sync:contract` to copy the contract into the frontend.
+ */
+
+export const PROMPT_TYPES = [
+  'image',
+  'video',
+  'writing',
+  'coding',
+  'audio',
+  'learning',
+  'business',
+  'productivity',
+  'fun',
+  'other',
+] as const
+export type PromptType = (typeof PROMPT_TYPES)[number]
+
+export const TYPE_FILTERS = ['all', ...PROMPT_TYPES] as const
+export type TypeFilter = (typeof TYPE_FILTERS)[number]
+
+export const SORT_KEYS = ['trending', 'underrated', 'copied', 'top', 'new'] as const
+export type SortKey = (typeof SORT_KEYS)[number]
+
+export const TREND_WINDOWS = ['day', 'week', 'month', 'all'] as const
+export type TrendWindow = (typeof TREND_WINDOWS)[number]
+
+export const IMAGE_ROLES = ['result', 'input'] as const
+export type ImageRole = (typeof IMAGE_ROLES)[number]
+
+export const PROMPT_STATUSES = ['pending', 'published', 'rejected', 'removed'] as const
+export type PromptStatus = (typeof PROMPT_STATUSES)[number]
+
+/** "Works with" options. */
+export const TOOLS = [
+  'ChatGPT',
+  'Claude',
+  'Gemini',
+  'Grok',
+  'DeepSeek',
+  'Perplexity',
+  'Any chatbot',
+  'Midjourney',
+  'GPT Image',
+  'Flux',
+  'Stable Diffusion',
+  'Ideogram',
+  'Sora',
+  'Veo',
+  'Runway',
+  'Kling',
+  'Suno',
+  'Udio',
+  'ElevenLabs',
+] as const
+export type Tool = (typeof TOOLS)[number]
+
+export const REPORT_REASONS = [
+  'Spam or self-promotion',
+  'Copied from someone else',
+  'Harmful or inappropriate',
+  "Doesn't work",
+  'Something else',
+] as const
+export type ReportReason = (typeof REPORT_REASONS)[number]
+
+/** Handles that can never be claimed (they collide with pages or look official). */
+export const RESERVED_HANDLES: ReadonlySet<string> = new Set([
+  'admin',
+  'administrator',
+  'api',
+  'data',
+  'img',
+  'og',
+  'share',
+  'profile',
+  'saved',
+  'skills',
+  'trending',
+  'about',
+  'help',
+  'support',
+  'underrated',
+  'underratedprompt',
+  'underratedprompts',
+  'moderator',
+  'official',
+  'root',
+  'system',
+])

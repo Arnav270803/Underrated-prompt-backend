@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest'
+import { randomId } from '../src/core/ids'
+import { clientIp, ipHash, looksLikeBot } from '../src/core/ip'
+import { heartbeatInterval } from '../src/core/limits'
+import { type RankInput, sortIds, trendingScore, underratedOrder, windowOrder } from '../src/core/ranking'
+import { readWebpInfo } from '../src/core/webp'
+import { webpBytes } from './helpers/images'
+
+describe('ids', () => {
+  it('uses only letters and digits, at the requested length', () => {
+    for (let i = 0; i < 200; i++) expect(randomId(10)).toMatch(/^[0-9A-Za-z]{10}$/)
+    expect(new Set(Array.from({ length: 500 }, () => randomId(10))).size).toBe(500)
+  })
+})
+
+describe('client IP', () => {
+  const headers = (h: Record<string, string>) => (name: string) => h[name]
+
+  it('prefers CloudFront-Viewer-Address, IPv4 and IPv6', () => {
+    expect(clientIp(headers({ 'cloudfront-viewer-address': '198.51.100.10:46532' }), '10.0.0.1', 1).ip).toBe(
+      '198.51.100.10',
+    )
+    expect(clientIp(headers({ 'cloudfront-viewer-address': '2001:db8::1:443' }), undefined, 0).ip).toBe('2001:db8::1')
+  })
+
+  it('counts trusted hops from the right of X-Forwarded-For, ignoring what the visitor typed', () => {
+    const h = headers({ 'x-forwarded-for': '6.6.6.6, 203.0.113.7' })
+    expect(clientIp(h, '10.0.0.1', 1)).toEqual({ ip: '203.0.113.7', source: 'x-forwarded-for' })
+    expect(clientIp(h, '10.0.0.1', 0)).toEqual({ ip: '10.0.0.1', source: 'socket' })
+  })
+
+  it('scrambles IPs with a key that changes every day', () => {
+    const a = ipHash('203.0.113.7', 'secret', '2026-11-14')
+    expect(a).toBe(ipHash('203.0.113.7', 'secret', '2026-11-14'))
+    expect(a).not.toBe(ipHash('203.0.113.7', 'secret', '2026-11-15'))
+    expect(a).not.toContain('203')
+  })
+
+  it('spots bots', () => {
+    expect(looksLikeBot('Mozilla/5.0 (compatible; Googlebot/2.1)')).toBe(true)
+    expect(looksLikeBot('Mozilla/5.0 (Windows NT 10.0) Chrome/140 HeadlessChrome')).toBe(true)
+    expect(looksLikeBot(undefined)).toBe(true)
+    expect(looksLikeBot('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140 Safari/537.36')).toBe(false)
+  })
+})
+
+describe('heartbeat pacing', () => {
+  it('stretches from 60 s to 5 minutes as the audience grows', () => {
+    expect(heartbeatInterval(0)).toBe(60)
+    expect(heartbeatInterval(999)).toBe(60)
+    expect(heartbeatInterval(1000)).toBe(120)
+    expect(heartbeatInterval(3500)).toBe(240)
+    expect(heartbeatInterval(1_000_000)).toBe(300)
+  })
+})
+
+describe('webp header', () => {
+  it('reads lossy, lossless and extended files', () => {
+    expect(readWebpInfo(webpBytes('VP8', 1200, 800))).toMatchObject({ width: 1200, height: 800, format: 'VP8' })
+    expect(readWebpInfo(webpBytes('VP8L', 640, 427))).toMatchObject({ width: 640, height: 427, format: 'VP8L' })
+    expect(readWebpInfo(webpBytes('VP8X', 1600, 900))).toMatchObject({ width: 1600, height: 900, animated: false })
+    expect(readWebpInfo(webpBytes('VP8X', 300, 300, { animated: true }))?.animated).toBe(true)
+  })
+
+  it('rejects anything that is not a WebP', () => {
+    const png = new Uint8Array(64)
+    png.set([0x89, 0x50, 0x4e, 0x47])
+    expect(readWebpInfo(png)).toBeNull()
+    expect(
+      readWebpInfo(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>'.padEnd(64))),
+    ).toBeNull()
+  })
+})
+
+describe('ranking', () => {
+  const now = new Date('2026-11-14T12:00:00Z')
+  const input = (id: string, over: Partial<RankInput>): RankInput => ({
+    id,
+    type: 'image',
+    publishedAt: new Date('2026-11-01T00:00:00Z'),
+    likes: 0,
+    copies: 0,
+    views: 0,
+    recent: 0,
+    day: 0,
+    week: 0,
+    month: 0,
+    ...over,
+  })
+
+  it('gives brand-new prompts a boost that fades', () => {
+    const fresh = input('a', { publishedAt: new Date('2026-11-14T11:00:00Z') })
+    const old = input('b', {})
+    expect(trendingScore(fresh, now)).toBeGreaterThan(20)
+    expect(trendingScore(old, now)).toBeLessThan(0.001)
+  })
+
+  it('orders each sort, with stable tie-breaks', () => {
+    const list = [
+      input('a', { likes: 10, copies: 1, recent: 5 }),
+      input('b', { likes: 2, copies: 30, recent: 50 }),
+      input('c', { likes: 50, copies: 0, recent: 1, publishedAt: new Date('2026-11-10T00:00:00Z') }),
+    ]
+    expect(sortIds(list, 'top', now)).toEqual(['c', 'a', 'b'])
+    expect(sortIds(list, 'copied', now)).toEqual(['b', 'a', 'c'])
+    expect(sortIds(list, 'trending', now)[0]).toBe('b')
+    expect(sortIds(list, 'new', now)[0]).toBe('c')
+  })
+
+  it('underrated: best rate among below-median views, one lucky like is not enough', () => {
+    const list = [
+      input('popular', { views: 10_000, likes: 900, copies: 300 }),
+      input('gem', { views: 100, likes: 40, copies: 30 }),
+      input('lucky', { views: 1, likes: 1 }),
+      input('meh', { views: 5_000, likes: 10 }),
+      input('quiet', { views: 50, likes: 0 }),
+    ]
+    const order = underratedOrder(list)
+    expect(order[0]).toBe('gem')
+    expect(order).not.toContain('popular')
+    expect(order.indexOf('gem')).toBeLessThan(order.indexOf('lucky'))
+  })
+
+  it('trending windows use what happened inside the window', () => {
+    const list = [input('a', { day: 1, week: 100 }), input('b', { day: 9, week: 10 })]
+    expect(windowOrder(list, 'day', 15)).toEqual(['b', 'a'])
+    expect(windowOrder(list, 'week', 15)).toEqual(['a', 'b'])
+  })
+})
