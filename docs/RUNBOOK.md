@@ -12,6 +12,7 @@ How to deploy and run the backend in AWS. Everything here happens in `us-east-1`
 - [Running SQL by hand](#running-sql-by-hand)
 - [Restoring the database](#restoring-the-database)
 - [Rebuilding the public files](#rebuilding-the-public-files)
+- [Visitor IP](#visitor-ip)
 - [Rotating the two app secrets](#rotating-the-two-app-secrets)
 - [Local development](#local-development)
 
@@ -76,7 +77,7 @@ The script shows what it found and asks you to type `yes` (the database costs ab
 - **Alarm email:** confirm the SNS subscription email AWS sent to `--alert-email`.
 - **Frontend:** in the frontend repo, put the values the deploy printed (`VITE_API_MODE`, `VITE_AUTH_MODE`, `VITE_COGNITO_AUTHORITY`, `VITE_COGNITO_CLIENT_ID`, `VITE_COGNITO_DOMAIN`, `VITE_UPLOADS_ORIGIN`; the list is in its `.env.example`) into `.env.production.local`, run `npm run build`, then from this repo: `npm run deploy -- frontend --dist ../frontend/dist`.
 - **Admin:** sign in on the site once, then [make yourself an admin](#making-someone-an-admin).
-- **Smoke test:** `npm run smoke -- --base <SiteUrl>`. For the signed-in steps, copy your ID token from the browser (DevTools → Application → Session storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
+- **Smoke test:** `npm run smoke -- --base <SiteUrl> --api-url https://<ApiId>.execute-api.us-east-1.amazonaws.com`. It also checks that the raw API address refuses direct calls and that visitor IPs come from CloudFront (see [Visitor IP](#visitor-ip)). For the signed-in steps, copy your ID token from the browser (DevTools → Application → Local storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
 
 ---
 
@@ -166,6 +167,14 @@ aws lambda invoke --region us-east-1 --function-name <PublisherFunctionName> \
 ```
 
 Each run handles 200 prompt pages; the schedule continues from there every minute. Unchanged files aren't rewritten, so this costs little.
+
+---
+
+## Visitor IP
+
+The per-IP limits (new visitors counted, likes counted) need each visitor's real address. Behind CloudFront the API reads it from the `CloudFront-Viewer-Address` header, which the AWS-managed origin request policy should pass on; `GET /api/health` reports where the address came from (`ipSource`, never the address itself), and the smoke test checks it says `cloudfront-viewer-address`.
+
+If it says `socket` instead, the API is seeing CloudFront's own addresses, so visitors behind the same CloudFront location would share limits. Fix it before launch: either attach an origin request policy that includes `CloudFront-Viewer-Address` to the `/api/*` behavior (if your CloudFront plan allows custom policies), or set `TRUSTED_PROXY_HOPS` on the `engage` and `api` Lambdas to the position of the visitor's address in `X-Forwarded-For`, counted from the right.
 
 ---
 

@@ -286,9 +286,9 @@ describe('request guards', () => {
     expect(res.json.error.code).toBe('not_found')
   })
 
-  it('answers health checks', async () => {
-    const res = await t.request('GET', '/api/health')
-    expect(res.json).toMatchObject({ ok: true, surface: 'all' })
+  it('answers health checks, saying where it found the IP (and ignoring a faked CloudFront header)', async () => {
+    const res = await t.request('GET', '/api/health', { headers: { 'cloudfront-viewer-address': '198.51.100.1:443' } })
+    expect(res.json).toMatchObject({ ok: true, surface: 'all', ipSource: 'socket' })
   })
 })
 
@@ -303,8 +303,11 @@ describe('behind CloudFront', () => {
 
   it('refuses requests without the origin header', async () => {
     expect((await cdn.request('GET', '/api/health')).status).toBe(403)
-    const ok = await cdn.request('GET', '/api/health', { headers: { 'x-origin-verify': 'from-cloudfront' } })
+    const ok = await cdn.request('GET', '/api/health', {
+      headers: { 'x-origin-verify': 'from-cloudfront', 'cloudfront-viewer-address': '198.51.100.1:443' },
+    })
     expect(ok.status).toBe(200)
+    expect(ok.json.ipSource).toBe('cloudfront-viewer-address')
   })
 
   it("uses CloudFront's viewer address for per-IP limits", async () => {

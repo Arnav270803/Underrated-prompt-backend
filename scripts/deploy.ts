@@ -261,7 +261,7 @@ Still to do by hand (docs/RUNBOOK.md):
       VITE_UPLOADS_ORIGIN=https://${outputs.UploadsBucketName}.s3.amazonaws.com https://${outputs.UploadsBucketName}.s3.${region}.amazonaws.com
   - Sign in once, then make yourself admin:
       aws cognito-idp admin-add-user-to-group --region ${region} --user-pool-id ${outputs.UserPoolId} --group-name admin --username <your user name>
-  - Smoke test: npm run smoke -- --base ${outputs.SiteUrl}`)
+  - Smoke test: npm run smoke -- --base ${outputs.SiteUrl} --api-url https://${outputs.ApiId}.execute-api.${region}.amazonaws.com`)
 }
 
 if (args[0] === 'frontend') await deployFrontend()

@@ -1,10 +1,10 @@
 # Backend build plan
 
-**Status:** waiting for your go-ahead · **Date:** 2026-11-14 · **Repo:** `Underrated-prompt-backend` (this folder)
+**Status:** built and tested on this machine, not deployed (2026-11-16). Still to run: the three checks that need PostgreSQL in Docker (§10). · **Planned:** 2026-11-14 · **Repo:** `Underrated-prompt-backend` (this folder)
 
-Nothing is built yet. This is the plan for the whole backend: the database, the API, the background job that publishes the site's data, the AWS setup, and switching the frontend from demo mode to the real thing.
+This is the plan the backend was built from: the database, the API, the background job that publishes the site's data, the AWS setup, and switching the frontend from demo mode to the real thing. How it works as built is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); deploying it, in [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
-It builds on `ARCHITECTURE.md`. Where the two differ, §3 lists the change and the reason.
+It builds on `ARCHITECTURE.md` (now `docs/ARCHITECTURE.md`). Where the two differ, §3 lists the change and the reason.
 
 ---
 

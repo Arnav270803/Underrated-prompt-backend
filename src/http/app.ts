@@ -112,13 +112,15 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
 
   // CloudFront's viewer-address header is only trusted when requests are known to come through CloudFront.
   const trustCdnHeaders = Boolean(originSecret)
+  const requestIp = (c: Context) => {
+    const header = (name: string) =>
+      name === 'cloudfront-viewer-address' && !trustCdnHeaders ? undefined : c.req.header(name)
+    return clientIp(header, options.socketIp(c), config.TRUSTED_PROXY_HOPS)
+  }
   const visitor: MiddlewareHandler<AppEnv> = async (c, next) => {
     const id = visitorIdSchema.safeParse(c.req.header('x-visitor-id'))
     if (!id.success) throw fail.badRequest('Missing or invalid X-Visitor-Id header.')
-    const header = (name: string) =>
-      name === 'cloudfront-viewer-address' && !trustCdnHeaders ? undefined : c.req.header(name)
-    const { ip } = clientIp(header, options.socketIp(c), config.TRUSTED_PROXY_HOPS)
-    c.set('visitor', { visitorId: id.data.toLowerCase(), ip, userAgent: c.req.header('user-agent') })
+    c.set('visitor', { visitorId: id.data.toLowerCase(), ip: requestIp(c).ip, userAgent: c.req.header('user-agent') })
     await next()
   }
 
@@ -136,7 +138,11 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
 
   /* ---------------------------------------------------------------- routes */
 
-  app.get('/api/health', (c) => c.json({ ok: true as const, surface, time: clock().toISOString() }))
+  // Says where the visitor's IP came from (not the IP), so the smoke test can confirm per-IP limits see real
+  // visitors behind CloudFront rather than CloudFront's own addresses.
+  app.get('/api/health', (c) =>
+    c.json({ ok: true as const, surface, time: clock().toISOString(), ipSource: requestIp(c).source }),
+  )
 
   if (surface !== 'api') {
     app.post('/api/presence', visitor, async (c) => {

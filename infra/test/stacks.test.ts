@@ -198,6 +198,8 @@ describe('AWS setup', () => {
 
   it('runs the publisher every minute and wires the kill switch to the budget', () => {
     t.app.hasResourceProperties('AWS::Scheduler::Schedule', { ScheduleExpression: 'rate(1 minute)' })
+    // A failed run isn't retried by Lambda, so the failure alarm counts real runs.
+    t.app.hasResourceProperties('AWS::Lambda::EventInvokeConfig', { MaximumRetryAttempts: 0 })
     t.app.hasResourceProperties('AWS::Budgets::Budget', {
       Budget: Match.objectLike({ CostTypes: { IncludeCredit: false, IncludeRefund: false } }),
     })

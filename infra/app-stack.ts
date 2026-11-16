@@ -291,6 +291,9 @@ export class AppStack extends Stack {
       reserved: cap(CAPS.publisher),
       environment: { ...shared, DB_STATEMENT_TIMEOUT_MS: '120000' },
     })
+    // A failed run isn't retried: the next minute's run picks up its work. (Lambda would otherwise retry it
+    // twice, and one bad minute would already count as the 3 failures the alarm waits for.)
+    publisherFn.configureAsyncInvoke({ retryAttempts: 0, maxEventAge: Duration.minutes(2) })
 
     const alerts = new sns.Topic(this, 'Alerts', { displayName: 'Underrated Prompts alerts' })
     if (settings.alertEmail) alerts.addSubscription(new subscriptions.EmailSubscription(settings.alertEmail))

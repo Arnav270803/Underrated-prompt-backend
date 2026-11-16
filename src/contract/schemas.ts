@@ -235,6 +235,8 @@ export const healthResponse = z.object({
   ok: z.literal(true),
   surface: z.string(),
   time: z.iso.datetime(),
+  /** Where the API found the visitor's IP (never the IP itself). Behind CloudFront: "cloudfront-viewer-address". */
+  ipSource: z.string(),
 })
 
 export const errorResponse = z.object({

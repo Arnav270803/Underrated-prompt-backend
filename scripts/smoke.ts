@@ -4,6 +4,7 @@
  *   npm run smoke                                   local dev server (http://localhost:8787)
  *   npm run smoke -- --base https://example.com     a deployed site (signed-in steps need SMOKE_TOKEN
  *                                                   and SMOKE_ADMIN_TOKEN: ID tokens copied from the browser)
+ *     [--api-url https://<id>.execute-api.us-east-1.amazonaws.com]   also check the raw API refuses direct calls
  *
  * It reads the public files, registers a browser, likes and copies, then signs in, creates a profile,
  * uploads an image, submits a prompt, approves it, waits for the publisher, checks it's live everywhere,
@@ -81,6 +82,20 @@ console.log(`Smoke test against ${base}\n`)
 /* ---------------------------------------------------------------- reading */
 const health = await call('GET', '/api/health')
 check(health.status === 200 && health.json?.ok === true, 'API health')
+if (!local) {
+  // Per-IP limits must see each visitor's address, not CloudFront's (docs/RUNBOOK.md, "Visitor IP").
+  check(
+    health.json?.ipSource === 'cloudfront-viewer-address',
+    'visitor IPs come from CloudFront',
+    health.json?.ipSource,
+  )
+  const apiUrl = flag('api-url')
+  if (apiUrl) {
+    // The raw API address must refuse requests that didn't come through CloudFront (and its firewall).
+    const direct = await fetch(`${apiUrl.replace(/\/+$/, '')}/api/health`).catch(() => null)
+    check(direct?.status === 403, 'the API refuses direct calls', direct?.status)
+  }
+}
 const site = await file('data/stats/site.json')
 check(typeof site?.visitors === 'number', 'site counters file', site)
 const feed = await file('data/feed/trending/all/1.json')
