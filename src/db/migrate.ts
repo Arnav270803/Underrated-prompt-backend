@@ -53,3 +53,21 @@ export async function migrate(db: Db, options: { dir?: string; local?: boolean }
   }
   return result
 }
+
+/**
+ * Lets the `app` role read and write everything the migrator owns: existing tables and sequences, and those
+ * future migrations create. Run as the migrator after migrating (RDS). Does nothing where there's no `app`
+ * role (local databases).
+ */
+export async function grantAppAccess(db: Db): Promise<void> {
+  await db.exec(`DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'app') THEN
+    EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app', current_schema());
+    EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT USAGE, SELECT ON SEQUENCES TO app', current_schema());
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO app', current_schema());
+    EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA %I TO app', current_schema());
+  END IF;
+END
+$$`)
+}

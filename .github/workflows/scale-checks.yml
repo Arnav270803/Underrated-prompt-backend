@@ -1,0 +1,99 @@
+name: Scale checks
+
+# Run by hand: Actions → Scale checks → Run workflow. Runs on GitHub's machines with a real PostgreSQL 18,
+# so nothing runs on your computer.
+#   rehearsal       10,000 prompts and a big tally backlog, then timed publisher runs
+#   load (local)    the backend on this machine against PostgreSQL, 200 requests a second
+#   load (AWS)      only if you give a site address: the deployed API, at its normal limit (100 a second)
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: "Also load-test a deployed site, e.g. https://d1234abcd.cloudfront.net (leave empty to skip)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Rehearsal at 10,000 prompts
+        run: npm run rehearse
+        env:
+          DB_MODE: postgres
+
+  load-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_MODE: postgres
+      DB_POOL_MAX: "10"
+      LOG_LEVEL: warn
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Start the backend (PostgreSQL, demo prompts)
+        run: |
+          npx tsx src/dev/server.ts > server.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf http://localhost:8787/api/health && exit 0; sleep 2; done
+          cat server.log; exit 1
+      - name: Load test, 200 requests a second
+        run: npm run loadtest -- --rate 200 --seconds 30 --visitors 3000
+      - name: Backend log
+        if: always()
+        run: tail -n 50 server.log
+
+  load-aws:
+    if: inputs.site != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Load test the deployed API at its normal limit
+        env:
+          SITE: ${{ inputs.site }}
+        run: npm run loadtest -- --base "$SITE" --rate 100 --seconds 30 --visitors 2000

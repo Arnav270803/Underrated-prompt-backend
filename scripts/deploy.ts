@@ -1,21 +1,22 @@
 /**
- * Deploys the backend to AWS. Needs the AWS CLI (signed in) and is run by you, not by CI.
+ * Deploys to AWS (us-east-1). Needs the AWS CLI, signed in. Run from this folder.
  *
- *   npm run deploy -- --check                          read-only checks only (account, limits, what exists)
- *   npm run deploy -- --google-client-id <id> --alert-email you@example.com [--domain example.com
- *                     --certificate-arn <arn>] [--stage prod] [--yes]
- *   npm run deploy -- frontend --dist ../frontend/dist  uploads a frontend build to the site bucket
+ *   npm run deploy -- --check                              read-only: account, limits, what exists
+ *   npm run deploy -- --google-client-id <id> --alert-email you@example.com [--auth-prefix <prefix>]
+ *                     [--waf] [--domain example.com --certificate-arn <arn>] [--stage prod] [--yes]
+ *   npm run deploy -- frontend [--frontend ../frontend]      builds the frontend for AWS and uploads it
+ *   npm run deploy -- admin --email you@gmail.com            makes a signed-in user an admin
  *
- * Steps (docs/RUNBOOK.md explains each): read-only checks → your "yes" → secrets for IP hashing and the origin
- * header (created once) → CDK bootstrap if needed → Lambda bundles → network and database stack → migrations
- * (stops with instructions if the one-time role setup hasn't been done) → app stack → next steps.
+ * The backend deploy: read-only checks → your "yes" → two random app secrets (created once) → CDK bootstrap if
+ * needed → Lambda bundles → network and database stack → database logins (first time) and migrations → the app
+ * stack. `--waf` turns the firewall on; leave it off until launch (docs/RUNBOOK.md).
  */
-import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parameterNames } from '../infra/settings'
+import { aws, awsJson, region, run, stackNames, stackOutputs } from './aws-cli'
 
 const args = process.argv.slice(2)
 const flag = (name: string) => {
@@ -24,38 +25,7 @@ const flag = (name: string) => {
 }
 const has = (name: string) => args.includes(`--${name}`)
 const stage = flag('stage') ?? 'prod'
-const region = 'us-east-1'
-const dataStack = `Underrated-${stage}-data`
-const appStack = `Underrated-${stage}-app`
-const windows = process.platform === 'win32'
-
-function run(command: string, commandArgs: string[], options: { quiet?: boolean; allowFail?: boolean } = {}) {
-  const result = spawnSync(command, commandArgs, {
-    encoding: 'utf8',
-    shell: windows,
-    stdio: options.quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit',
-    env: { ...process.env, AWS_REGION: region, AWS_DEFAULT_REGION: region },
-  })
-  if (result.status !== 0 && !options.allowFail) {
-    throw new Error(`${command} ${commandArgs.join(' ')} failed:\n${result.stderr ?? ''}`)
-  }
-  return { ok: result.status === 0, out: (result.stdout ?? '').trim(), err: (result.stderr ?? '').trim() }
-}
-
-const aws = (commandArgs: string[], allowFail = false) =>
-  run('aws', [...commandArgs, '--region', region, '--output', 'json'], { quiet: true, allowFail })
-
-// biome-ignore lint/suspicious/noExplicitAny: AWS CLI JSON output
-const awsJson = (commandArgs: string[]): any => JSON.parse(aws(commandArgs).out || '{}')
-
-function stackOutputs(name: string): Record<string, string> {
-  const result = aws(['cloudformation', 'describe-stacks', '--stack-name', name], true)
-  if (!result.ok) return {}
-  const outputs = JSON.parse(result.out).Stacks?.[0]?.Outputs ?? []
-  return Object.fromEntries(
-    outputs.map((o: { OutputKey: string; OutputValue: string }) => [o.OutputKey, o.OutputValue]),
-  )
-}
+const { data: dataStack, app: appStack } = stackNames(stage)
 
 async function confirm(question: string): Promise<boolean> {
   if (has('yes')) return true
@@ -65,16 +35,50 @@ async function confirm(question: string): Promise<boolean> {
   return answer.trim().toLowerCase() === 'yes'
 }
 
-/* ---------------------------------------------------------------- frontend upload */
+/** Invokes a Lambda with a payload passed through a file (nothing on the command line), returns its reply. */
+function invoke(functionName: string, payload: object): { ok: boolean; body: string } {
+  mkdirSync('.deploy', { recursive: true })
+  const input = join('.deploy', `payload-${randomBytes(4).toString('hex')}.json`)
+  const output = join('.deploy', 'invoke-result.json')
+  writeFileSync(input, JSON.stringify(payload))
+  try {
+    rmSync(output, { force: true })
+    const result = aws(
+      ['lambda', 'invoke', '--function-name', functionName, '--payload', `fileb://${input}`, output],
+      true,
+    )
+    const body = existsSync(output) ? readFileSync(output, 'utf8') : result.err
+    // A Lambda error still returns HTTP 200; the reply then carries errorMessage.
+    return { ok: result.ok && !body.includes('"errorMessage"'), body }
+  } finally {
+    rmSync(input, { force: true })
+  }
+}
+
+/* ---------------------------------------------------------------- frontend */
 
 async function deployFrontend() {
-  const dist = flag('dist') ?? '../frontend/dist'
-  if (!existsSync(join(dist, 'index.html')))
-    throw new Error(`No build at ${dist} (run "npm run build" in the frontend)`)
+  const frontend = resolve(flag('frontend') ?? '../frontend')
+  if (!existsSync(join(frontend, 'package.json'))) throw new Error(`No frontend project at ${frontend}`)
   const outputs = stackOutputs(appStack)
   const bucket = outputs.SiteBucketName
   if (!bucket) throw new Error(`Stack ${appStack} not found. Deploy the backend first.`)
-  if (!(await confirm(`Upload ${dist} to s3://${bucket} and refresh the CDN?`))) return
+
+  // Build settings for this deployment (kept out of git by the frontend's .gitignore).
+  const env = [
+    'VITE_API_MODE=live',
+    'VITE_AUTH_MODE=cognito',
+    `VITE_COGNITO_AUTHORITY=https://cognito-idp.${region}.amazonaws.com/${outputs.UserPoolId}`,
+    `VITE_COGNITO_CLIENT_ID=${outputs.UserPoolClientId}`,
+    `VITE_COGNITO_DOMAIN=${outputs.AuthDomain}`,
+    `VITE_UPLOADS_ORIGIN=https://${outputs.UploadsBucketName}.s3.amazonaws.com https://${outputs.UploadsBucketName}.s3.${region}.amazonaws.com`,
+  ]
+  writeFileSync(join(frontend, '.env.production.local'), `${env.join('\n')}\n`)
+  console.log('Building the frontend for AWS...')
+  run('npm', ['run', 'build'], { cwd: frontend })
+
+  const dist = join(frontend, 'dist')
+  if (!(await confirm(`Upload the build to s3://${bucket} and refresh the CDN?`))) return
   // Hashed assets: cached for a year. Only this folder is synced with --delete: data/, img/ and og/ belong
   // to the publisher and must never be touched here.
   run('aws', [
@@ -114,13 +118,40 @@ async function deployFrontend() {
   console.log(`\nFrontend live at ${outputs.SiteUrl}`)
 }
 
+/* ---------------------------------------------------------------- admin */
+
+async function makeAdmin() {
+  const email = flag('email')
+  if (!email) throw new Error('Usage: npm run deploy -- admin --email you@gmail.com')
+  const poolId = stackOutputs(appStack).UserPoolId
+  if (!poolId) throw new Error(`Stack ${appStack} not found.`)
+  const users = awsJson(['cognito-idp', 'list-users', '--user-pool-id', poolId, '--filter', `email = "${email}"`])
+  const user = users.Users?.[0]
+  if (!user) throw new Error(`No user with ${email} yet. Sign in on the site once first.`)
+  aws([
+    'cognito-idp',
+    'admin-add-user-to-group',
+    '--user-pool-id',
+    poolId,
+    '--group-name',
+    'admin',
+    '--username',
+    user.Username,
+  ])
+  console.log(`${email} is now an admin. Sign out and in again on the site to get the admin pages.`)
+}
+
 /* ---------------------------------------------------------------- backend */
 
 async function deployBackend() {
   console.log('Read-only checks\n')
   const identity = awsJson(['sts', 'get-caller-identity'])
   console.log(`  AWS account   ${identity.Account} (${identity.Arn})`)
-  console.log(`  Region        ${region}`)
+  if (String(identity.Arn).endsWith(':root')) {
+    console.log('\n  These are root user keys. Create an IAM user for this instead (docs/RUNBOOK.md).')
+    process.exit(1)
+  }
+  console.log(`  Region        ${region} (US East, N. Virginia)`)
   const limit = awsJson(['lambda', 'get-account-settings']).AccountLimit?.ConcurrentExecutions ?? 0
   const lambdaCaps = limit >= 100
   console.log(
@@ -142,17 +173,18 @@ async function deployBackend() {
     console.log(`  Google secret ${secret.ok ? 'found' : 'MISSING'} (${googleSecret})`)
     if (!secret.ok) {
       console.log(
-        `\nCreate it first (the client secret from Google Cloud Console):\n  aws secretsmanager create-secret --region ${region} --name ${googleSecret} --secret-string "<client secret>"`,
+        `\nStore it first (the client secret from Google Cloud Console):\n  aws secretsmanager create-secret --region ${region} --name ${googleSecret} --secret-string "<client secret>"`,
       )
       process.exit(1)
     }
   } else {
     console.log('  Google        no --google-client-id: the site deploys, but sign-in stays off until you add it')
   }
+  console.log(`  Firewall      ${has('waf') ? 'on' : 'off (until launch)'}`)
   if (has('check')) return
 
   console.log(
-    `\nThis creates or updates billable resources. The database costs about $0.48 a day from the moment it exists.`,
+    '\nThis creates or updates billable resources. The database costs about $0.47 a day while it runs (pause it with npm run aws:pause).',
   )
   if (!(await confirm('Deploy?'))) return
 
@@ -185,6 +217,7 @@ async function deployBackend() {
     ['certificateArn', flag('certificate-arn')],
     ['authDomainPrefix', flag('auth-prefix')],
     ['lambdaCaps', String(lambdaCaps)],
+    ['waf', has('waf') ? 'true' : 'false'],
   ].flatMap(([key, value]) => (value ? ['-c', `${key}=${value}`] : []))
   mkdirSync('.deploy', { recursive: true })
   const cdk = (stackName: string) =>
@@ -202,67 +235,41 @@ async function deployBackend() {
   console.log(`\n1/3 Network and database (${dataStack}). The first time takes about 15 minutes.`)
   cdk(dataStack)
 
-  console.log('\n2/3 Database migrations')
-  const migrateFn = stackOutputs(dataStack).MigrateFunctionName!
-  const invoke = (payload: object) => {
-    const out = join('.deploy', 'migrate-result.json')
-    const result = aws(
-      [
-        'lambda',
-        'invoke',
-        '--function-name',
-        migrateFn,
-        '--cli-binary-format',
-        'raw-in-base64-out',
-        '--payload',
-        JSON.stringify(payload),
-        out,
-      ],
-      true,
+  console.log('\n2/3 Database logins and tables')
+  const data = stackOutputs(dataStack)
+  const migrateFn = data.MigrateFunctionName!
+  if (!invoke(migrateFn, { action: 'status' }).ok) {
+    // First deploy: the migrator can't sign in yet. Set up the logins as the master user, whose password
+    // CDK generated into Secrets Manager. It is read with your AWS login and handed to the Lambda once.
+    console.log('  Setting up the database logins (first deploy)...')
+    const secret = JSON.parse(
+      aws(['secretsmanager', 'get-secret-value', '--secret-id', data.DatabaseSecretArn!, '--query', 'SecretString'])
+        .out,
     )
-    const body = existsSync(out) ? readFileSync(out, 'utf8') : ''
-    return { ok: result.ok && !body.includes('errorMessage'), body }
+    const { username, password } = JSON.parse(secret) as { username: string; password: string }
+    const setup = invoke(migrateFn, { action: 'bootstrap', masterUser: username, masterPassword: password })
+    if (!setup.ok) throw new Error(`Database setup failed: ${setup.body}`)
   }
-  const status = invoke({ action: 'status' })
-  if (!status.ok && /migrator|password authentication|does not exist|PAM authentication/i.test(status.body)) {
-    const outputs = stackOutputs(dataStack)
-    console.log(`\nThe one-time database role setup hasn't been done yet. In AWS CloudShell (VPC mode, subnet one of
-${outputs.PrivateSubnetIds}, security group ${outputs.ShellSecurityGroupId}):
-
-  1. Get the master password:  aws secretsmanager get-secret-value --secret-id ${outputs.DatabaseSecretArn} --query SecretString
-  2. psql "host=${outputs.DatabaseEndpoint} dbname=underrated user=postgres sslmode=require" -f bootstrap.sql
-     (bootstrap.sql is migrations/bootstrap.sql from this repo)
-
-Then run this deploy again. See docs/RUNBOOK.md, "First deploy".`)
-    process.exit(1)
-  }
-  const migrated = invoke({ action: 'migrate' })
+  const migrated = invoke(migrateFn, { action: 'migrate' })
   if (!migrated.ok) throw new Error(`Migrations failed: ${migrated.body}`)
   console.log(`  ${migrated.body}`)
 
-  console.log(`\n3/3 Storage, sign-in, API, CDN, publisher, alarms (${appStack})`)
+  console.log(`\n3/3 Storage, sign-in, API, CDN, publisher, alarms (${appStack}). About 10–15 minutes.`)
   cdk(appStack)
 
   const outputs = stackOutputs(appStack)
   console.log(`
-Deployed. ${outputs.SiteUrl}
+Deployed: ${outputs.SiteUrl}
 
-Still to do by hand (docs/RUNBOOK.md):
-  - Google Cloud Console: add ${outputs.GoogleRedirectUri} as an authorized redirect URI.
-  - CloudFront console: switch distribution ${outputs.DistributionId} to the Free flat-rate plan.
-  - Confirm the alarm subscription email AWS just sent.
-  - Frontend: put these in the frontend's .env.production.local, run "npm run build" there, then here:
-    npm run deploy -- frontend --dist ../frontend/dist
-      VITE_API_MODE=live
-      VITE_AUTH_MODE=cognito
-      VITE_COGNITO_AUTHORITY=https://cognito-idp.${region}.amazonaws.com/${outputs.UserPoolId}
-      VITE_COGNITO_CLIENT_ID=${outputs.UserPoolClientId}
-      VITE_COGNITO_DOMAIN=${outputs.AuthDomain}
-      VITE_UPLOADS_ORIGIN=https://${outputs.UploadsBucketName}.s3.amazonaws.com https://${outputs.UploadsBucketName}.s3.${region}.amazonaws.com
-  - Sign in once, then make yourself admin:
-      aws cognito-idp admin-add-user-to-group --region ${region} --user-pool-id ${outputs.UserPoolId} --group-name admin --username <your user name>
-  - Smoke test: npm run smoke -- --base ${outputs.SiteUrl} --api-url https://${outputs.ApiId}.execute-api.${region}.amazonaws.com`)
+Next:
+  - Confirm the subscription email AWS just sent (alarms and budget alerts).
+  - Upload the site:          npm run deploy -- frontend
+  - Sign in once, then admin: npm run deploy -- admin --email <your gmail>
+  - Smoke test:               npm run smoke -- --base ${outputs.SiteUrl} --api-url https://${outputs.ApiId}.execute-api.${region}.amazonaws.com
+  - Google sign-in goes back to: ${outputs.GoogleRedirectUri} (must be in the Google client's redirect URIs)`)
 }
 
-if (args[0] === 'frontend') await deployFrontend()
+const command = args[0]
+if (command === 'frontend') await deployFrontend()
+else if (command === 'admin') await makeAdmin()
 else await deployBackend()

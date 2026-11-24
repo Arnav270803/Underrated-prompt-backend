@@ -6,6 +6,8 @@ How to deploy and run the backend in AWS. Everything here happens in `us-east-1`
 - [Before the first deploy](#before-the-first-deploy)
 - [First deploy](#first-deploy)
 - [Routine deploys](#routine-deploys)
+- [Pausing to save money](#pausing-to-save-money)
+- [Launch](#launch)
 - [Making someone an admin](#making-someone-an-admin)
 - [Alarms and what to do](#alarms-and-what-to-do)
 - [Kill switch](#kill-switch)
@@ -27,26 +29,23 @@ How to deploy and run the backend in AWS. Everything here happens in `us-east-1`
 
 Both stacks print their outputs at the end of a deploy (`.deploy/*.json` keeps a copy). The ones you'll use: `SiteUrl`, `DistributionId`, `UserPoolId`, `UserPoolClientId`, `AuthDomain`, `GoogleRedirectUri`, `SiteBucketName`, `PublisherFunctionName`, `OpsFunctionName`, `MigrateFunctionName`.
 
-Two secrets live in SSM Parameter Store (created once by the deploy script, random): `/underrated/prod/ip-hash-secret` (scrambles IPs for rate limits) and `/underrated/prod/origin-verify-secret` (the header CloudFront adds so the API refuses direct calls). The database master password is in Secrets Manager and is only for you; no Lambda reads it.
+Two secrets live in SSM Parameter Store (created once by the deploy script, random): `/underrated/prod/ip-hash-secret` (scrambles IPs for rate limits) and `/underrated/prod/origin-verify-secret` (the header CloudFront adds so the API refuses direct calls). The database master password is in Secrets Manager. The deploy script uses it once, on the first deploy, to create the two IAM logins the app uses (through the migrate Lambda; it isn't logged or stored anywhere else).
 
 ---
 
 ## Before the first deploy
 
-1. **AWS account on the Paid plan** (Billing → "Upgrade plan"; credits carry over). The CloudFront flat-rate plans need it.
-2. **Root user MFA**, and an IAM Identity Center user for day-to-day work. Sign the AWS CLI in with it (`aws configure sso`).
-3. **Lambda concurrency:** Service Quotas → AWS Lambda → "Concurrent executions": request 1,000 if it shows 10. Until then the deploy skips the per-pool caps (it detects this).
-4. **Domain (optional):** buy it, request an ACM certificate for it in `us-east-1`, and pass `--domain` and `--certificate-arn` to the deploy. Without one, the site runs on the CloudFront address.
-5. **Google sign-in client** (about 10 minutes, free). In [Google Cloud Console](https://console.cloud.google.com):
-   1. Create a project, then open **Google Auth Platform**.
-   2. **Branding:** app name "Underrated Prompts", your support email. **Audience:** External. **Data access:** the `openid`, `email` and `profile` scopes.
-   3. **Clients → Create client → Web application.** Under *Authorized redirect URIs* add
-      `https://<auth-prefix>.auth.us-east-1.amazoncognito.com/oauth2/idpresponse`
-      where `<auth-prefix>` is `underrated-prompts-prod` (or what you pass as `--auth-prefix`; it must be unique in the region).
-   4. Copy the **client ID** and **client secret**, and store the secret in AWS:
+1. **An IAM user for the AWS CLI**, not the root user's keys: IAM → Users → Create user → attach `AdministratorAccess` → Security credentials → Create access key → `aws configure` (region `us-east-1`). The deploy refuses root keys.
+2. **Lambda concurrency:** switch the console's region (top right) to **US East (N. Virginia)**, then Service Quotas → AWS services → AWS Lambda → "Concurrent executions" → *Request increase at account level* → 1000. Quotas are per region. New accounts start at 10; until AWS raises it, the deploy skips the per-pool caps (it detects this).
+3. **Google sign-in client** (about 10 minutes, free). In [Google Cloud Console](https://console.cloud.google.com):
+   1. Create a project, then open **Google Auth Platform** → *Get started*: app name "Underrated Prompts", your support email, Audience **External**, your contact email.
+   2. **Audience:** leave the app in *Testing* and add your Gmail under *Test users* (only test users can sign in until you publish the app at launch).
+   3. **Clients → Create client → Web application.** With `<prefix>` being the `--auth-prefix` you'll deploy with (it must be unique on AWS, e.g. `underrated-prompts-k7q2`):
+      - *Authorized JavaScript origins:* `https://<prefix>.auth.us-east-1.amazoncognito.com`
+      - *Authorized redirect URIs:* `https://<prefix>.auth.us-east-1.amazoncognito.com/oauth2/idpresponse`
+   4. Copy the **client ID** and the **client secret** straight away (Google shows the secret only once), and store the secret in AWS:
       ```sh
-      aws secretsmanager create-secret --region us-east-1 \
-        --name underrated/prod/google-client-secret --secret-string "<client secret>"
+      aws secretsmanager create-secret --region us-east-1 --name underrated/prod/google-client-secret --secret-string "<client secret>"
       ```
 
 ---
@@ -55,43 +54,63 @@ Two secrets live in SSM Parameter Store (created once by the deploy script, rand
 
 ```sh
 npm ci
-npm run deploy -- --check                     # read-only: account, Lambda limit, what exists
-npm run deploy -- --google-client-id <id> --alert-email you@example.com
+npm run deploy -- --check     # read-only: account, Lambda limit, what exists, the Google secret
+npm run deploy -- --google-client-id <id> --alert-email you@example.com --auth-prefix <prefix>
 ```
 
-The script shows what it found and asks you to type `yes` (the database costs about $0.48 a day from the moment it exists). Then:
+The script shows what it found and asks you to type `yes`. Then, in about 30–40 minutes:
 
 1. **Network and database** (about 15 minutes the first time).
-2. **Migrations.** The first time, this stops and asks for the one-time role setup:
-   1. Open **AWS CloudShell** → *Actions* → *Create VPC environment*: the VPC from the data stack, one of the subnets in the `PrivateSubnetIds` output, the security group in `ShellSecurityGroupId`.
-   2. Upload `migrations/bootstrap.sql` (*Actions* → *Upload file*).
-   3. Get the master password: `aws secretsmanager get-secret-value --secret-id <DatabaseSecretArn> --query SecretString --output text` (it's JSON; use the `password` field).
-   4. Run it: `psql "host=<DatabaseEndpoint> dbname=underrated user=postgres sslmode=require" -f bootstrap.sql`
-   5. Run the same deploy command again. It skips what's done and applies the migrations.
-3. **The app stack** (CloudFront takes 5–10 minutes).
+2. **Database logins and tables.** The first time, the script reads the master password (with your AWS login) and has the migrate Lambda create the two IAM logins (`migrations/bootstrap.sql`), then applies the migrations. Nothing to do by hand.
+3. **The app stack** (about 10–15 minutes; CloudFront is the slow part).
 
-**Finish by hand:**
+Then:
 
-- **Google:** if you used a different auth prefix, make sure the `GoogleRedirectUri` output is in the Google client's redirect URIs.
-- **CloudFront plan:** CloudFront console → the distribution (`DistributionId`) → *Pricing plan* → **Free** flat-rate plan. Do this right away: the plan covers the firewall, which is otherwise billed (about $7/month).
-- **Alarm email:** confirm the SNS subscription email AWS sent to `--alert-email`.
-- **Frontend:** in the frontend repo, put the values the deploy printed (`VITE_API_MODE`, `VITE_AUTH_MODE`, `VITE_COGNITO_AUTHORITY`, `VITE_COGNITO_CLIENT_ID`, `VITE_COGNITO_DOMAIN`, `VITE_UPLOADS_ORIGIN`; the list is in its `.env.example`) into `.env.production.local`, run `npm run build`, then from this repo: `npm run deploy -- frontend --dist ../frontend/dist`.
-- **Admin:** sign in on the site once, then [make yourself an admin](#making-someone-an-admin).
+- **Alarm email:** click the confirmation link in the email AWS sends to `--alert-email`.
+- **Frontend:** `npm run deploy -- frontend` (from this folder, with the frontend repo at `../frontend`). It writes the frontend's `.env.production.local` from the stack outputs, builds it and uploads it.
+- **Admin:** sign in on the site with Google once, then `npm run deploy -- admin --email <your gmail>`, then sign out and in again.
 - **Smoke test:** `npm run smoke -- --base <SiteUrl> --api-url https://<ApiId>.execute-api.us-east-1.amazonaws.com`. It also checks that the raw API address refuses direct calls and that visitor IPs come from CloudFront (see [Visitor IP](#visitor-ip)). For the signed-in steps, copy your ID token from the browser (DevTools → Application → Local storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
+
+The firewall stays **off** until launch: on pay-as-you-go it costs about $7/month, and CloudFront's free allowance (1 TB and 10 million requests a month) covers testing.
 
 ---
 
 ## Routine deploys
 
-`npm run deploy -- --google-client-id <id> --alert-email you@example.com` again. Each run deploys the data stack (usually no changes), applies new migrations, then the app stack. Migrations must add before they remove, so old and new code both work during the deploy.
+The same deploy command again (add `--yes` to skip the question). Each run deploys the data stack (usually no changes), applies new migrations, then the app stack. Migrations must add before they remove, so old and new code both work during the deploy.
 
-Frontend only: `npm run deploy -- frontend --dist ../frontend/dist`. It syncs `assets/` (hashed files, cached a year), uploads `index.html` with `no-cache`, and never touches `data/`, `img/` or `og/`, which belong to the publisher.
+Frontend only: `npm run deploy -- frontend`. It syncs `assets/` (hashed files, cached a year), uploads `index.html` with `no-cache`, and never touches `data/`, `img/` or `og/`, which belong to the publisher.
+
+---
+
+## Pausing to save money
+
+The database is the only part that costs money just by existing (about $0.47 a day while it runs; storage, about $2.30 a month, continues while it's stopped).
+
+```sh
+npm run aws:status    # is the database running, is the publisher on
+npm run aws:pause     # stop the database and the publisher, silence their alarms
+npm run aws:resume    # start them again (5–10 minutes)
+```
+
+While paused, the site's pages still load from the CDN, but likes, sign-in actions and sharing fail. AWS starts a stopped database again by itself after 7 days; `aws:status` shows it, and `aws:pause` stops it again.
+
+---
+
+## Launch
+
+1. Clear the test data (ask Claude: the database and the public files are reset together).
+2. Optional: a domain, with an ACM certificate in `us-east-1`; deploy with `--domain` and `--certificate-arn`.
+3. Make sure the AWS account is on the **Paid plan** (Billing → *Upgrade plan*; credits carry over). The CloudFront flat-rate plans need it.
+4. Deploy with `--waf`, then CloudFront console → the distribution → *Pricing plan* → **Free** flat-rate plan. The plan includes the firewall; once on it, the firewall must stay on.
+5. Google Auth Platform → Audience → **Publish app**, so anyone can sign in.
+6. Smoke test again.
 
 ---
 
 ## Making someone an admin
 
-Admins are the Cognito group `admin`. The person signs in once (that creates their user), then:
+Admins are the Cognito group `admin`. The person signs in once (that creates their user), then `npm run deploy -- admin --email <their gmail>`. They sign out and in again (the group is in the token). By hand, the same thing is:
 
 ```sh
 aws cognito-idp list-users --region us-east-1 --user-pool-id <UserPoolId> \

@@ -15,7 +15,13 @@ const code = () => lambda.Code.fromInline('export const handler = async () => ({
 
 function synth(context: Record<string, string> = {}) {
   const app = new App({
-    context: { stage: 'test', googleClientId: 'google-client-id', alertEmail: 'alerts@example.com', ...context },
+    context: {
+      stage: 'test',
+      googleClientId: 'google-client-id',
+      alertEmail: 'alerts@example.com',
+      waf: 'true',
+      ...context,
+    },
   })
   const settings = readSettings(app)
   const env = { account: '123456789012', region: 'us-east-1' }
@@ -204,6 +210,17 @@ describe('AWS setup', () => {
       Budget: Match.objectLike({ CostTypes: { IncludeCredit: false, IncludeRefund: false } }),
     })
     t.app.hasResourceProperties('AWS::SNS::Subscription', { Protocol: 'lambda' })
+  })
+
+  it('leaves the firewall off unless asked (testing before launch)', () => {
+    const app = new App({ context: { stage: 'test' } })
+    expect(readSettings(app).waf).toBe(false)
+  })
+
+  it('names the schedule and alarms, so pausing can find them', () => {
+    t.app.hasResourceProperties('AWS::Scheduler::Schedule', { Name: 'underrated-test-publish' })
+    t.app.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'underrated-test-publisher-stopped' })
+    t.app.hasOutput('AlarmNames', { Value: Match.stringLikeRegexp('underrated-test-api-errors') })
   })
 
   it('builds without Google sign-in configured yet, and without per-pool caps on a new account', () => {

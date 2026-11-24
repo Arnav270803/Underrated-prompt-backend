@@ -22,7 +22,10 @@
     "loadtest": "tsx scripts/loadtest.ts",
     "rehearse": "tsx scripts/rehearse.ts",
     "synth": "npm run build:lambdas && cdk synth --quiet",
-    "deploy": "tsx scripts/deploy.ts"
+    "deploy": "tsx scripts/deploy.ts",
+    "aws:status": "tsx scripts/aws.ts status",
+    "aws:pause": "tsx scripts/aws.ts pause",
+    "aws:resume": "tsx scripts/aws.ts resume"
   },
   "dependencies": {
     "@aws-sdk/client-apigatewayv2": "^3.1169.0",

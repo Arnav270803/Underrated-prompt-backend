@@ -377,7 +377,8 @@ export class AppStack extends Stack {
 
     /* ---------------------------------------------------------------- schedule */
 
-    new scheduler.Schedule(this, 'PublishEveryMinute', {
+    const schedule = new scheduler.Schedule(this, 'PublishEveryMinute', {
+      scheduleName: `underrated-${settings.stage}-publish`,
       description: 'Runs the publisher',
       schedule: scheduler.ScheduleExpression.rate(Duration.minutes(1)),
       // No retries: the next minute's run picks up whatever a failed run left.
@@ -386,10 +387,15 @@ export class AppStack extends Stack {
 
     /* ---------------------------------------------------------------- alarms */
 
-    const alarm = (id: string, description: string, props: cloudwatch.AlarmProps) =>
-      new cloudwatch.Alarm(this, id, { ...props, alarmDescription: description }).addAlarmAction(
+    // Named, so `npm run aws:pause` can silence the ones a paused database would set off.
+    const alarmNames: string[] = []
+    const alarm = (id: string, description: string, props: cloudwatch.AlarmProps) => {
+      const alarmName = `underrated-${settings.stage}-${id.replace(/[A-Z]/g, (c, i) => (i ? '-' : '') + c.toLowerCase())}`
+      alarmNames.push(alarmName)
+      new cloudwatch.Alarm(this, id, { ...props, alarmName, alarmDescription: description }).addAlarmAction(
         new cwActions.SnsAction(alerts),
       )
+    }
     const fiveMinutes = Duration.minutes(5)
     alarm('PublisherFailing', 'The publisher failed 3 times in 5 minutes: the site stops updating.', {
       metric: publisherFn.metricErrors({ period: fiveMinutes, statistic: 'Sum' }),
@@ -499,5 +505,7 @@ export class AppStack extends Stack {
     )
     out('PublisherFunctionName', publisherFn.functionName)
     out('OpsFunctionName', opsFn.functionName)
+    out('ScheduleName', schedule.scheduleName)
+    out('AlarmNames', alarmNames.join(','))
   }
 }

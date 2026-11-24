@@ -18,7 +18,11 @@ export interface Settings {
   googleSecretName: string
   /** The Cognito sign-in address: https://<prefix>.auth.us-east-1.amazoncognito.com (must be unique). */
   authDomainPrefix: string
-  /** The firewall on CloudFront (per-IP rate limit + AWS IP reputation list). Included in the flat-rate plans. */
+  /**
+   * The firewall on CloudFront (per-IP rate limit + AWS IP reputation list). Off by default while testing
+   * before launch (it costs about $7/month on pay-as-you-go); turned on at launch together with CloudFront's
+   * free flat-rate plan, which includes it. Once on that plan, it must stay on.
+   */
   waf: boolean
   /** Reserved concurrency per Lambda pool. Turn off while the account's Lambda limit is still the new-account 10. */
   lambdaCaps: boolean
@@ -45,7 +49,7 @@ export function readSettings(app: App): Settings {
     googleClientId: get('googleClientId'),
     googleSecretName: get('googleSecretName') ?? `underrated/${stage}/google-client-secret`,
     authDomainPrefix: get('authDomainPrefix') ?? `underrated-prompts-${stage}`,
-    waf: get('waf') !== 'false',
+    waf: get('waf') === 'true',
     lambdaCaps: get('lambdaCaps') !== 'false',
     budgetUsd: Number(get('budgetUsd') ?? 20),
     killSwitchUsd: Number(get('killSwitchUsd') ?? 30),

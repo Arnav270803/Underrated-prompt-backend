@@ -124,6 +124,7 @@ export class DataStack extends Stack {
     new CfnOutput(this, 'DatabaseEndpoint', { value: this.database.instanceEndpoint.hostname })
     new CfnOutput(this, 'DatabaseSecretArn', { value: this.database.secret?.secretArn ?? '' })
     new CfnOutput(this, 'MigrateFunctionName', { value: this.migrateFunction.functionName })
+    new CfnOutput(this, 'DatabaseInstanceId', { value: this.database.instanceIdentifier })
     new CfnOutput(this, 'ShellSecurityGroupId', { value: shellSecurityGroup.securityGroupId })
     new CfnOutput(this, 'PrivateSubnetIds', {
       value: this.vpc.isolatedSubnets.map((s) => s.subnetId).join(','),
