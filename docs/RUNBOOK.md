@@ -5,6 +5,7 @@ How to deploy and run the backend in AWS. Everything here happens in `us-east-1`
 - [What's where](#whats-where)
 - [Before the first deploy](#before-the-first-deploy)
 - [First deploy](#first-deploy)
+- [A first deploy that failed](#a-first-deploy-that-failed)
 - [Routine deploys](#routine-deploys)
 - [Pausing to save money](#pausing-to-save-money)
 - [Launch](#launch)
@@ -74,6 +75,26 @@ Then:
 
 The firewall stays **off** until launch: on pay-as-you-go it costs about $7/month, and CloudFront's free allowance (1 TB and 10 million requests a month) covers testing.
 
+**AWS Free plan.** Accounts opened since July 2025 start on the Free plan: usage is paid from the account's credits, and some limits apply. The deploy checks the plan (`--check` shows it, with the credits left). On the Free plan RDS refuses more than 1 day of automated backups, so the database keeps 1 day and a fixed 20 GB of storage. After upgrading to the Paid plan (needed for launch), the next deploy switches to 7 days of backups and storage that grows up to 50 GB.
+
+---
+
+## A first deploy that failed
+
+If a stack fails while it's being created for the first time, CloudFormation removes what it created and leaves the stack in `ROLLBACK_COMPLETE`, which can't be deployed again: it has to be deleted first. Resources marked to be kept (the database, its subnet group, the Cognito user pool, the buckets) stay behind if they were created. The deploy script stops and points here when it finds such a stack.
+
+```sh
+# what's left: anything not DELETE_COMPLETE
+aws cloudformation describe-stack-resources --profile underrated --region us-east-1 --stack-name Underrated-prod-data \
+  --query "StackResources[?ResourceStatus!='DELETE_COMPLETE'].[ResourceType,ResourceStatus,PhysicalResourceId]"
+# the data stack is termination-protected; the deploy turns that back on
+aws cloudformation update-termination-protection --profile underrated --region us-east-1 \
+  --no-enable-termination-protection --stack-name Underrated-prod-data
+aws cloudformation delete-stack --profile underrated --region us-east-1 --stack-name Underrated-prod-data
+```
+
+Then delete what was kept and isn't needed (for a database that was never created there's nothing; an empty DB subnet group is free but clutters: `aws rds delete-db-subnet-group`), fix the cause, and deploy again.
+
 ---
 
 ## Routine deploys
@@ -102,7 +123,7 @@ While paused, the site's pages still load from the CDN, but likes, sign-in actio
 
 1. Clear the test data (ask Claude: the database and the public files are reset together).
 2. Optional: a domain, with an ACM certificate in `us-east-1`; deploy with `--domain` and `--certificate-arn`.
-3. Make sure the AWS account is on the **Paid plan** (Billing → *Upgrade plan*; credits carry over). The CloudFront flat-rate plans need it.
+3. Make sure the AWS account is on the **Paid plan** (Billing → *Upgrade plan*; credits carry over). The CloudFront flat-rate plans need it, and the next deploy brings the database back to 7 days of backups.
 4. Deploy with `--waf`, then CloudFront console → the distribution → *Pricing plan* → **Free** flat-rate plan. The plan includes the firewall; once on it, the firewall must stay on.
 5. Google Auth Platform → Audience → **Publish app**, so anyone can sign in.
 6. Smoke test again.

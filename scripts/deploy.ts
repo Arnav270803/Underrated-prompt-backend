@@ -200,12 +200,37 @@ async function deployBackend() {
   console.log(
     `  Lambda limit  ${limit}${lambdaCaps ? '' : ' (below 100: per-pool caps are skipped until AWS raises it)'}`,
   )
-  const existing = [dataStack, appStack].filter(
-    (s) => aws(['cloudformation', 'describe-stacks', '--stack-name', s], true).ok,
-  )
+  // New accounts (since July 2025) start on the Free plan, where RDS allows only 1 day of backups.
+  const plan = aws(['freetier', 'get-account-plan-state'], true)
+  const planState = plan.ok ? JSON.parse(plan.out) : {}
+  const freePlan = planState.accountPlanType === 'FREE'
+  const credits = Number(planState.accountPlanRemainingCredits?.amount ?? 0).toFixed(2)
+  const planEnds = String(planState.accountPlanExpirationDate ?? '').slice(0, 10)
   console.log(
-    `  Stacks        ${existing.length ? `already there: ${existing.join(', ')}` : 'none yet (first deploy)'}`,
+    `  Account plan  ${freePlan ? `Free ($${credits} of credits left, until ${planEnds}): 1 day of database backups; upgrade before launch` : (planState.accountPlanType ?? 'Paid')}`,
   )
+  const stackStatus = (name: string): string | null => {
+    const result = aws(
+      ['cloudformation', 'describe-stacks', '--stack-name', name, '--query', 'Stacks[0].StackStatus'],
+      true,
+    )
+    return result.ok ? JSON.parse(result.out) : null
+  }
+  const existing = [dataStack, appStack].flatMap((name) => {
+    const status = stackStatus(name)
+    return status ? [{ name, status }] : []
+  })
+  console.log(
+    `  Stacks        ${existing.length ? `already there: ${existing.map((s) => `${s.name} (${s.status})`).join(', ')}` : 'none yet (first deploy)'}`,
+  )
+  const failed = existing.find((s) => s.status === 'ROLLBACK_COMPLETE')
+  if (failed) {
+    console.log(
+      `\n${failed.name} is what's left of a first deploy that failed, and must be deleted before deploying again ` +
+        '(docs/RUNBOOK.md, "A first deploy that failed").',
+    )
+    process.exit(1)
+  }
   const toolkit = aws(['cloudformation', 'describe-stacks', '--stack-name', 'CDKToolkit'], true).ok
   console.log(`  CDK bootstrap ${toolkit ? 'done' : 'not yet (will run)'}`)
 
@@ -263,6 +288,7 @@ async function deployBackend() {
     ['certificateArn', flag('certificate-arn')],
     ['authDomainPrefix', flag('auth-prefix')],
     ['lambdaCaps', String(lambdaCaps)],
+    ['freePlan', String(freePlan)],
     ['waf', has('waf') ? 'true' : 'false'],
   ].flatMap(([key, value]) => (value ? ['-c', `${key}=${value}`] : []))
   mkdirSync('.deploy', { recursive: true })

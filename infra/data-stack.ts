@@ -4,8 +4,9 @@
  *
  *   - VPC in 2 Availability Zones with private subnets only: no internet gateway, no NAT gateway (~$33/month
  *     saved). The Lambdas inside reach S3 through a free gateway endpoint and the database directly.
- *   - PostgreSQL 18 on db.t4g.micro, private, encrypted, 7 days of backups, deletion protection, kept if the
- *     stack is ever deleted. Logins use IAM tokens; the master password is only for emergencies.
+ *   - PostgreSQL 18 on db.t4g.micro, private, encrypted, 7 days of backups (1 on the AWS Free plan), deletion
+ *     protection, kept if the stack is ever deleted. Logins use IAM tokens; the master password is only for
+ *     emergencies.
  *   - The migrate Lambda, which applies migrations as the `migrator` role.
  */
 import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib'
@@ -74,9 +75,10 @@ export class DataStack extends Stack {
       iamAuthentication: true,
       storageType: rds.StorageType.GP3,
       allocatedStorage: 20,
-      maxAllocatedStorage: 50,
+      // On the AWS Free plan: fixed 20 GB and 1 day of backups, the most RDS allows there (settings.freePlan).
+      maxAllocatedStorage: settings.freePlan ? undefined : 50,
       storageEncrypted: true,
-      backupRetention: Duration.days(7),
+      backupRetention: Duration.days(settings.freePlan ? 1 : 7),
       deleteAutomatedBackups: false,
       deletionProtection: true,
       removalPolicy: RemovalPolicy.RETAIN,

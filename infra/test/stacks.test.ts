@@ -76,11 +76,23 @@ describe('AWS setup', () => {
         DeletionProtection: true,
         EnableIAMDatabaseAuthentication: true,
         BackupRetentionPeriod: 7,
+        MaxAllocatedStorage: 50,
         MultiAZ: false,
       }),
     })
     t.data.hasResourceProperties('AWS::RDS::DBParameterGroup', {
       Parameters: Match.objectLike({ 'rds.force_ssl': '1' }),
+    })
+  })
+
+  it('stays within the AWS Free plan when the account is on it', () => {
+    const free = synth({ freePlan: 'true' })
+    free.data.hasResourceProperties('AWS::RDS::DBInstance', {
+      BackupRetentionPeriod: 1,
+      AllocatedStorage: '20',
+      MaxAllocatedStorage: Match.absent(),
+      DBInstanceClass: 'db.t4g.micro',
+      MultiAZ: false,
     })
   })
 

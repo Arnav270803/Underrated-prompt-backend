@@ -1,6 +1,8 @@
 node_modules
 dist
 cdk.out
+# CDK's lookup cache: it names the AWS account, so it stays on the machine that deploys.
+cdk.context.json
 .data
 .deploy
 .env

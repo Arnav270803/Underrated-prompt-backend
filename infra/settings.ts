@@ -26,6 +26,12 @@ export interface Settings {
   waf: boolean
   /** Reserved concurrency per Lambda pool. Turn off while the account's Lambda limit is still the new-account 10. */
   lambdaCaps: boolean
+  /**
+   * The AWS account is on the Free plan (new accounts since July 2025; the deploy script checks). RDS refuses
+   * more than 1 day of automated backups there, and storage stays a fixed 20 GB. The Paid plan, needed for
+   * launch anyway, brings back 7 days of backups and storage that grows by itself, on the next deploy.
+   */
+  freePlan: boolean
   /** Monthly budget for this project's costs (PROJECT_TAG): an email at this amount... */
   budgetUsd: number
   /** ...and the kill switch (API throttled to 0) at this one. */
@@ -51,6 +57,7 @@ export function readSettings(app: App): Settings {
     authDomainPrefix: get('authDomainPrefix') ?? `underrated-prompts-${stage}`,
     waf: get('waf') === 'true',
     lambdaCaps: get('lambdaCaps') !== 'false',
+    freePlan: get('freePlan') === 'true',
     budgetUsd: Number(get('budgetUsd') ?? 20),
     killSwitchUsd: Number(get('killSwitchUsd') ?? 30),
     extraOrigins: (get('extraOrigins') ?? '').split(',').filter(Boolean),
