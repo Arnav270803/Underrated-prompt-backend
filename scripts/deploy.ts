@@ -1,7 +1,9 @@
 /**
  * Deploys to AWS (us-east-1). Needs the AWS CLI, signed in. Run from this folder.
  *
+ * It only ever uses the AWS CLI profile "underrated" (never your default login) and only the account you confirm:
  *   npm run deploy -- --check                              read-only: account, limits, what exists
+ *   npm run deploy -- confirm-account <12-digit id>        locks the project to that account
  *   npm run deploy -- --google-client-id <id> --alert-email you@example.com [--auth-prefix <prefix>]
  *                     [--waf] [--domain example.com --certificate-arn <arn>] [--stage prod] [--yes]
  *   npm run deploy -- frontend [--frontend ../frontend]      builds the frontend for AWS and uploads it
@@ -16,7 +18,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parameterNames } from '../infra/settings'
-import { aws, awsJson, region, run, stackNames, stackOutputs } from './aws-cli'
+import { aws, awsJson, confirmAccount, profile, region, run, stackNames, stackOutputs, verifyAccount } from './aws-cli'
 
 const args = process.argv.slice(2)
 const flag = (name: string) => {
@@ -58,6 +60,7 @@ function invoke(functionName: string, payload: object): { ok: boolean; body: str
 /* ---------------------------------------------------------------- frontend */
 
 async function deployFrontend() {
+  verifyAccount()
   const frontend = resolve(flag('frontend') ?? '../frontend')
   if (!existsSync(join(frontend, 'package.json'))) throw new Error(`No frontend project at ${frontend}`)
   const outputs = stackOutputs(appStack)
@@ -121,6 +124,7 @@ async function deployFrontend() {
 /* ---------------------------------------------------------------- admin */
 
 async function makeAdmin() {
+  verifyAccount()
   const email = flag('email')
   if (!email) throw new Error('Usage: npm run deploy -- admin --email you@gmail.com')
   const poolId = stackOutputs(appStack).UserPoolId
@@ -144,8 +148,9 @@ async function makeAdmin() {
 /* ---------------------------------------------------------------- backend */
 
 async function deployBackend() {
-  console.log('Read-only checks\n')
-  const identity = awsJson(['sts', 'get-caller-identity'])
+  console.log(`Read-only checks (AWS CLI profile "${profile}")\n`)
+  // The read-only check may run before the account is confirmed; anything that changes AWS may not.
+  const identity = verifyAccount({ readOnly: has('check') })
   console.log(`  AWS account   ${identity.Account} (${identity.Arn})`)
   if (String(identity.Arn).endsWith(':root')) {
     console.log('\n  These are root user keys. Create an IAM user for this instead (docs/RUNBOOK.md).')
@@ -173,7 +178,7 @@ async function deployBackend() {
     console.log(`  Google secret ${secret.ok ? 'found' : 'MISSING'} (${googleSecret})`)
     if (!secret.ok) {
       console.log(
-        `\nStore it first (the client secret from Google Cloud Console):\n  aws secretsmanager create-secret --region ${region} --name ${googleSecret} --secret-string "<client secret>"`,
+        `\nStore it first (the client secret from Google Cloud Console):\n  aws secretsmanager create-secret --profile ${profile} --region ${region} --name ${googleSecret} --secret-string "<client secret>"`,
       )
       process.exit(1)
     }
@@ -206,7 +211,7 @@ async function deployBackend() {
     }
   }
 
-  if (!toolkit) run('npx', ['cdk', 'bootstrap', `aws://${identity.Account}/${region}`])
+  if (!toolkit) run('npx', ['cdk', 'bootstrap', `aws://${identity.Account}/${region}`, '--profile', profile])
   run('node', ['scripts/build-lambdas.mjs'])
 
   const context = [
@@ -229,6 +234,8 @@ async function deployBackend() {
       'never',
       '--outputs-file',
       `.deploy/${stackName}.json`,
+      '--profile',
+      profile,
       ...context,
     ])
 
@@ -270,6 +277,7 @@ Next:
 }
 
 const command = args[0]
-if (command === 'frontend') await deployFrontend()
+if (command === 'confirm-account') confirmAccount(args[1] ?? '')
+else if (command === 'frontend') await deployFrontend()
 else if (command === 'admin') await makeAdmin()
 else await deployBackend()

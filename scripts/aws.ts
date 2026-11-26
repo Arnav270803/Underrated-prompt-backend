@@ -12,12 +12,13 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { aws, awsJson, stackNames, stackOutputs } from './aws-cli'
+import { aws, awsJson, stackNames, stackOutputs, verifyAccount } from './aws-cli'
 
 const command = process.argv[2]
 const stageIndex = process.argv.indexOf('--stage')
 const stage = stageIndex >= 0 ? process.argv[stageIndex + 1]! : 'prod'
 const names = stackNames(stage)
+verifyAccount()
 const data = stackOutputs(names.data)
 const app = stackOutputs(names.app)
 const dbId = data.DatabaseInstanceId

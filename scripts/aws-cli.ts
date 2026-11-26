@@ -1,8 +1,31 @@
-/** Small helpers for the scripts that drive the AWS CLI (deploy, pause/resume). Everything runs in us-east-1. */
+/**
+ * Small helpers for the scripts that drive the AWS CLI (deploy, pause/resume). Everything runs in us-east-1.
+ *
+ * Safety: these scripts never use your default AWS login. They use one named profile (`underrated`, or the
+ * UNDERRATED_AWS_PROFILE environment variable), strip any AWS keys set in the environment, and refuse to act
+ * on an account you haven't confirmed (`npm run deploy -- confirm-account <id>`, saved in .deploy/aws-account).
+ */
 import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 export const region = 'us-east-1'
+export const profile = process.env.UNDERRATED_AWS_PROFILE || 'underrated'
+const ACCOUNT_FILE = '.deploy/aws-account'
 const windows = process.platform === 'win32'
+
+/** The environment for child processes: this project's profile only, never keys from the environment. */
+function awsEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    AWS_REGION: region,
+    AWS_DEFAULT_REGION: region,
+    AWS_PROFILE: profile,
+  }
+  for (const key of ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_DEFAULT_PROFILE']) {
+    delete env[key]
+  }
+  return env
+}
 
 export function run(
   command: string,
@@ -15,7 +38,7 @@ export function run(
     // npm/npx are .cmd files on Windows and need the shell; aws.exe and node don't (and quoting is safer without).
     shell: windows && (command === 'npx' || command === 'npm'),
     stdio: options.quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit',
-    env: { ...process.env, AWS_REGION: region, AWS_DEFAULT_REGION: region },
+    env: awsEnv(),
   })
   if (result.error) throw result.error
   if (result.status !== 0 && !options.allowFail) {
@@ -25,10 +48,60 @@ export function run(
 }
 
 export const aws = (commandArgs: string[], allowFail = false) =>
-  run('aws', [...commandArgs, '--region', region, '--output', 'json'], { quiet: true, allowFail })
+  run('aws', [...commandArgs, '--profile', profile, '--region', region, '--output', 'json'], {
+    quiet: true,
+    allowFail,
+  })
 
 // biome-ignore lint/suspicious/noExplicitAny: AWS CLI JSON output
 export const awsJson = (commandArgs: string[]): any => JSON.parse(aws(commandArgs).out || '{}')
+
+export function confirmedAccount(): string | null {
+  return existsSync(ACCOUNT_FILE) ? readFileSync(ACCOUNT_FILE, 'utf8').trim() : null
+}
+
+/**
+ * Who the `underrated` profile signs in as. Stops unless it's the confirmed account (or, for read-only checks,
+ * no account has been confirmed yet).
+ */
+export function verifyAccount(options: { readOnly?: boolean } = {}): { Account: string; Arn: string } {
+  const result = aws(['sts', 'get-caller-identity'], true)
+  if (!result.ok) {
+    console.log(
+      `\nThe AWS CLI profile "${profile}" isn't set up yet (or its keys don't work).\n` +
+        `Create it for your personal account with:  aws configure --profile ${profile}\n` +
+        '(This project never uses your default AWS login.)',
+    )
+    process.exit(1)
+  }
+  const identity = JSON.parse(result.out) as { Account: string; Arn: string }
+  const confirmed = confirmedAccount()
+  if (confirmed && confirmed !== identity.Account) {
+    console.log(
+      `\nStopping: profile "${profile}" signs in to account ${identity.Account}, but this project is confirmed for ${confirmed}.`,
+    )
+    process.exit(1)
+  }
+  if (!confirmed && !options.readOnly) {
+    console.log(
+      `\nStopping: no AWS account is confirmed for this project yet. Profile "${profile}" signs in to ${identity.Account}.\n` +
+        `If that is your personal account (not your office one), run:  npm run deploy -- confirm-account ${identity.Account}`,
+    )
+    process.exit(1)
+  }
+  return identity
+}
+
+export function confirmAccount(accountId: string) {
+  const identity = verifyAccount({ readOnly: true })
+  if (identity.Account !== accountId) {
+    console.log(`\nStopping: profile "${profile}" signs in to ${identity.Account}, not ${accountId}.`)
+    process.exit(1)
+  }
+  mkdirSync('.deploy', { recursive: true })
+  writeFileSync(ACCOUNT_FILE, `${accountId}\n`)
+  console.log(`Confirmed: this project deploys only to AWS account ${accountId} (profile "${profile}").`)
+}
 
 export function stackOutputs(name: string): Record<string, string> {
   const result = aws(['cloudformation', 'describe-stacks', '--stack-name', name], true)

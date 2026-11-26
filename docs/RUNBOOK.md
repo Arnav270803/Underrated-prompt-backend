@@ -35,7 +35,7 @@ Two secrets live in SSM Parameter Store (created once by the deploy script, rand
 
 ## Before the first deploy
 
-1. **An IAM user for the AWS CLI**, not the root user's keys: IAM → Users → Create user → attach `AdministratorAccess` → Security credentials → Create access key → `aws configure` (region `us-east-1`). The deploy refuses root keys.
+1. **An AWS CLI profile named `underrated`** for the account you host on. The scripts only ever use this profile, never your default AWS login, and only the account you confirm. In that account: IAM → Users → Create user → attach `AdministratorAccess` → Security credentials → Create access key (CLI) → `aws configure --profile underrated` (region `us-east-1`). Then `npm run deploy -- --check` shows the account, and `npm run deploy -- confirm-account <id>` locks the project to it. The deploy refuses root keys.
 2. **Lambda concurrency:** switch the console's region (top right) to **US East (N. Virginia)**, then Service Quotas → AWS services → AWS Lambda → "Concurrent executions" → *Request increase at account level* → 1000. Quotas are per region. New accounts start at 10; until AWS raises it, the deploy skips the per-pool caps (it detects this).
 3. **Google sign-in client** (about 10 minutes, free). In [Google Cloud Console](https://console.cloud.google.com):
    1. Create a project, then open **Google Auth Platform** → *Get started*: app name "Underrated Prompts", your support email, Audience **External**, your contact email.
@@ -45,7 +45,7 @@ Two secrets live in SSM Parameter Store (created once by the deploy script, rand
       - *Authorized redirect URIs:* `https://<prefix>.auth.us-east-1.amazoncognito.com/oauth2/idpresponse`
    4. Copy the **client ID** and the **client secret** straight away (Google shows the secret only once), and store the secret in AWS:
       ```sh
-      aws secretsmanager create-secret --region us-east-1 --name underrated/prod/google-client-secret --secret-string "<client secret>"
+      aws secretsmanager create-secret --profile underrated --region us-east-1 --name underrated/prod/google-client-secret --secret-string "<client secret>"
       ```
 
 ---
