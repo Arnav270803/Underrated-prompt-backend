@@ -26,7 +26,7 @@ export interface Settings {
   waf: boolean
   /** Reserved concurrency per Lambda pool. Turn off while the account's Lambda limit is still the new-account 10. */
   lambdaCaps: boolean
-  /** Monthly budget: an email at this amount... */
+  /** Monthly budget for this project's costs (PROJECT_TAG): an email at this amount... */
   budgetUsd: number
   /** ...and the kill switch (API throttled to 0) at this one. */
   killSwitchUsd: number
@@ -56,6 +56,12 @@ export function readSettings(app: App): Settings {
     extraOrigins: (get('extraOrigins') ?? '').split(',').filter(Boolean),
   }
 }
+
+/**
+ * Every resource carries this tag. The budget counts only costs with it, since the AWS account may hold other
+ * projects too. AWS Billing uses a tag once it is activated as a cost allocation tag (the deploy script does).
+ */
+export const PROJECT_TAG = { key: 'project', value: 'underrated-prompts' } as const
 
 /** SSM parameters the deploy script creates once with random values (free "standard" parameters). */
 export function parameterNames(stage: string) {

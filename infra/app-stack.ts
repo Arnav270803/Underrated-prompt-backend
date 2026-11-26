@@ -31,7 +31,7 @@ import type { Construct } from 'constructs'
 import { type DataStack, DB_NAME } from './data-stack'
 import { type CodeProvider, nodeFunction } from './lambda'
 import { ROUTER_SOURCE } from './router'
-import { CAPS, parameterNames, type Settings, THROTTLES } from './settings'
+import { CAPS, PROJECT_TAG, parameterNames, type Settings, THROTTLES } from './settings'
 
 export interface AppStackProps extends StackProps {
   settings: Settings
@@ -131,7 +131,8 @@ export class AppStack extends Stack {
         ? acm.Certificate.fromCertificateArn(this, 'Certificate', settings.certificateArn)
         : undefined,
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
-      minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
+      // Only applies with your own certificate; the default *.cloudfront.net one has a fixed policy.
+      minimumProtocolVersion: settings.certificateArn ? cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021 : undefined,
       webAclId: webAclArn,
       defaultBehavior: {
         // LIST lets CloudFront tell a missing file (404) from a forbidden one.
@@ -362,7 +363,7 @@ export class AppStack extends Stack {
     ]
     for (const [path, methods] of anonymous) httpApi.addRoutes({ path, methods, integration: engage })
     // Everything else needs a valid Cognito ID token; bad or missing tokens never reach a Lambda.
-    httpApi.addRoutes({
+    const signedInRoutes = httpApi.addRoutes({
       path: '/api/{proxy+}',
       methods: [apigwv2.HttpMethod.ANY],
       integration: new HttpLambdaIntegration('ApiIntegration', apiFn),
@@ -374,6 +375,8 @@ export class AppStack extends Stack {
         },
       ),
     })
+    // The stage's RouteSettings name this route; CloudFormation rejects the stage if the route isn't there yet.
+    stage.node.addDependency(...signedInRoutes)
 
     /* ---------------------------------------------------------------- schedule */
 
@@ -451,7 +454,7 @@ export class AppStack extends Stack {
     )
     killSwitch.addSubscription(new subscriptions.LambdaSubscription(opsFn))
     const emailSubscribers = settings.alertEmail ? [{ subscriptionType: 'EMAIL', address: settings.alertEmail }] : []
-    new budgets.CfnBudget(this, 'MonthlyBudget', {
+    const budget = new budgets.CfnBudget(this, 'MonthlyBudget', {
       budget: {
         budgetName: `underrated-${settings.stage}`,
         budgetType: 'COST',
@@ -459,6 +462,8 @@ export class AppStack extends Stack {
         budgetLimit: { amount: settings.budgetUsd, unit: 'USD' },
         // The real cost, before credits and refunds.
         costTypes: { includeCredit: false, includeRefund: false },
+        // Only this project's costs: other projects in the account must not set off the kill switch.
+        costFilters: { TagKeyValue: [`user:${PROJECT_TAG.key}$${PROJECT_TAG.value}`] },
       },
       notificationsWithSubscribers: [
         ...(emailSubscribers.length
@@ -485,6 +490,8 @@ export class AppStack extends Stack {
         },
       ],
     })
+    // AWS Budgets checks that it may publish to the topic, so the topic's access policy must exist first.
+    budget.node.addDependency(killSwitch)
 
     /* ---------------------------------------------------------------- outputs */
 

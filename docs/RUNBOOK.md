@@ -67,6 +67,7 @@ The script shows what it found and asks you to type `yes`. Then, in about 30–4
 Then:
 
 - **Alarm email:** click the confirmation link in the email AWS sends to `--alert-email`.
+- **Budget tag (next day):** `npm run deploy -- cost-tag`, so the budget and kill switch start counting this project's costs (see [Kill switch](#kill-switch)).
 - **Frontend:** `npm run deploy -- frontend` (from this folder, with the frontend repo at `../frontend`). It writes the frontend's `.env.production.local` from the stack outputs, builds it and uploads it.
 - **Admin:** sign in on the site with Google once, then `npm run deploy -- admin --email <your gmail>`, then sign out and in again.
 - **Smoke test:** `npm run smoke -- --base <SiteUrl> --api-url https://<ApiId>.execute-api.us-east-1.amazonaws.com`. It also checks that the raw API address refuses direct calls and that visitor IPs come from CloudFront (see [Visitor IP](#visitor-ip)). For the signed-in steps, copy your ID token from the browser (DevTools → Application → Local storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
@@ -141,6 +142,8 @@ Each publisher run logs its timings per step (`steps`) and the files it wrote, s
 ## Kill switch
 
 A budget alert above the kill-switch amount (default $30 of real cost in a month, credits excluded) makes the `ops` Lambda throttle every API route to 0. The site stays up and readable; likes, sign-in actions and submissions return 429 until you turn it back on. You get an email either way.
+
+The budget counts only this project's costs: everything carries the tag `project=underrated-prompts`, and the budget filters on it, so other projects in the same AWS account can't set off the kill switch. AWS Billing uses the tag only once it's activated as a cost allocation tag, and that's possible only after AWS has seen it on billed resources (up to a day after the first deploy). Each deploy tries; `npm run deploy -- cost-tag` does just that, and `npm run deploy -- --check` shows where it stands. Until then the budget counts nothing.
 
 Billing data lags by hours, so this is a backstop.
 

@@ -27,10 +27,11 @@ function synth(context: Record<string, string> = {}) {
   const env = { account: '123456789012', region: 'us-east-1' }
   const data = new DataStack(app, 'Data', { env, settings, code })
   const site = new AppStack(app, 'App', { env, settings, data, code })
+  // Template.fromStack also fails on circular dependencies, which CloudFormation would only report mid-deploy.
   return { data: Template.fromStack(data), app: Template.fromStack(site) }
 }
 
-type Resources = Record<string, { Type: string; Properties?: Record<string, unknown> }>
+type Resources = Record<string, { Type: string; Properties?: Record<string, unknown>; DependsOn?: string[] }>
 
 /** Every IAM action granted (inline policies) to the role of the function whose logical ID starts with `prefix`. */
 function actionsOf(template: Template, prefix: string): string[] {
@@ -172,6 +173,13 @@ describe('AWS setup', () => {
       DefaultRouteSettings: { ThrottlingRateLimit: 100, ThrottlingBurstLimit: 200 },
       RouteSettings: { 'ANY /api/{proxy+}': { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 40 } },
     })
+    // The stage names that route in RouteSettings, so CloudFormation must create the route first.
+    const resources = t.app.toJSON().Resources as Resources
+    const routeId = Object.entries(resources).find(
+      ([, r]) => r.Type === 'AWS::ApiGatewayV2::Route' && r.Properties?.RouteKey === 'ANY /api/{proxy+}',
+    )![0]
+    const stage = Object.values(resources).find((r) => r.Type === 'AWS::ApiGatewayV2::Stage')!
+    expect(stage.DependsOn).toContain(routeId)
   })
 
   it('sends /api/* through CloudFront uncached, with the secret origin header, behind the firewall', () => {
@@ -207,9 +215,20 @@ describe('AWS setup', () => {
     // A failed run isn't retried by Lambda, so the failure alarm counts real runs.
     t.app.hasResourceProperties('AWS::Lambda::EventInvokeConfig', { MaximumRetryAttempts: 0 })
     t.app.hasResourceProperties('AWS::Budgets::Budget', {
-      Budget: Match.objectLike({ CostTypes: { IncludeCredit: false, IncludeRefund: false } }),
+      Budget: Match.objectLike({
+        CostTypes: { IncludeCredit: false, IncludeRefund: false },
+        // Only this project's costs count, whatever else runs in the account.
+        CostFilters: { TagKeyValue: ['user:project$underrated-prompts'] },
+      }),
     })
     t.app.hasResourceProperties('AWS::SNS::Subscription', { Protocol: 'lambda' })
+    // Budgets refuses a topic it may not publish to, so the budget waits for the topic's policy.
+    const resources = t.app.toJSON().Resources as Resources
+    const policyId = Object.keys(resources).find(
+      (id) => resources[id]!.Type === 'AWS::SNS::TopicPolicy' && id.startsWith('BudgetKillSwitch'),
+    )!
+    const budget = Object.values(resources).find((r) => r.Type === 'AWS::Budgets::Budget')!
+    expect(budget.DependsOn).toContain(policyId)
   })
 
   it('leaves the firewall off unless asked (testing before launch)', () => {

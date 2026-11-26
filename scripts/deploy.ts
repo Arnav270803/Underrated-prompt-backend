@@ -8,6 +8,8 @@
  *                     [--waf] [--domain example.com --certificate-arn <arn>] [--stage prod] [--yes]
  *   npm run deploy -- frontend [--frontend ../frontend]      builds the frontend for AWS and uploads it
  *   npm run deploy -- admin --email you@gmail.com            makes a signed-in user an admin
+ *   npm run deploy -- cost-tag                               lets the budget see this project's costs (once,
+ *                                                            a day after the first deploy)
  *
  * The backend deploy: read-only checks → your "yes" → two random app secrets (created once) → CDK bootstrap if
  * needed → Lambda bundles → network and database stack → database logins (first time) and migrations → the app
@@ -17,7 +19,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
-import { parameterNames } from '../infra/settings'
+import { PROJECT_TAG, parameterNames } from '../infra/settings'
 import { aws, awsJson, confirmAccount, profile, region, run, stackNames, stackOutputs, verifyAccount } from './aws-cli'
 
 const args = process.argv.slice(2)
@@ -145,6 +147,42 @@ async function makeAdmin() {
   console.log(`${email} is now an admin. Sign out and in again on the site to get the admin pages.`)
 }
 
+/* ---------------------------------------------------------------- cost tag */
+
+/**
+ * The budget and its kill switch count only costs tagged with PROJECT_TAG, and AWS Billing uses a tag only once
+ * it is activated. It can be activated only after AWS has seen it on billed resources, up to a day after the
+ * first deploy. (Each Cost Explorer call costs $0.01.)
+ */
+function costTag(activate: boolean): string {
+  const listed = aws(['ce', 'list-cost-allocation-tags', '--tag-keys', PROJECT_TAG.key, '--type', 'UserDefined'], true)
+  if (!listed.ok) return `could not check (${listed.err.split('\n')[0]})`
+  const status: string | undefined = JSON.parse(listed.out).CostAllocationTags?.[0]?.Status
+  if (status === 'Active') return 'active (the budget counts this project only)'
+  if (!status) {
+    return (
+      'not seen by AWS Billing yet (up to a day after the first deploy). Until it is active the budget counts ' +
+      'nothing; then run:  npm run deploy -- cost-tag'
+    )
+  }
+  if (!activate) return 'seen by AWS Billing, not active yet (the next deploy or "npm run deploy -- cost-tag" does it)'
+  const result = aws(
+    [
+      'ce',
+      'update-cost-allocation-tags-status',
+      '--cost-allocation-tags-status',
+      `TagKey=${PROJECT_TAG.key},Status=Active`,
+    ],
+    true,
+  )
+  const errors: Array<{ Code?: string; Message?: string }> = result.ok
+    ? (JSON.parse(result.out || '{}').Errors ?? [])
+    : [{ Message: result.err.split('\n')[0] }]
+  return errors.length
+    ? `could not activate (${errors[0]!.Message ?? errors[0]!.Code})`
+    : 'activated (the budget counts this project from now on)'
+}
+
 /* ---------------------------------------------------------------- backend */
 
 async function deployBackend() {
@@ -186,7 +224,10 @@ async function deployBackend() {
     console.log('  Google        no --google-client-id: the site deploys, but sign-in stays off until you add it')
   }
   console.log(`  Firewall      ${has('waf') ? 'on' : 'off (until launch)'}`)
-  if (has('check')) return
+  if (has('check')) {
+    console.log(`  Cost tag      ${costTag(false)}`)
+    return
+  }
 
   console.log(
     '\nThis creates or updates billable resources. The database costs about $0.47 a day while it runs (pause it with npm run aws:pause).',
@@ -265,6 +306,7 @@ async function deployBackend() {
   cdk(appStack)
 
   const outputs = stackOutputs(appStack)
+  console.log(`\nBudget cost tag: ${costTag(true)}`)
   console.log(`
 Deployed: ${outputs.SiteUrl}
 
@@ -280,4 +322,7 @@ const command = args[0]
 if (command === 'confirm-account') confirmAccount(args[1] ?? '')
 else if (command === 'frontend') await deployFrontend()
 else if (command === 'admin') await makeAdmin()
-else await deployBackend()
+else if (command === 'cost-tag') {
+  verifyAccount()
+  console.log(`Budget cost tag: ${costTag(true)}`)
+} else await deployBackend()

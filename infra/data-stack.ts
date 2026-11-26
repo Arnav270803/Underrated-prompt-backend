@@ -1,6 +1,6 @@
 /**
- * Network and database. Deployed first, then the one-time role setup (by hand, from CloudShell) and the
- * migrations, then the app stack.
+ * Network and database. Deployed first; the deploy script then sets up the database logins (first time only)
+ * and applies the migrations through the migrate Lambda, then deploys the app stack.
  *
  *   - VPC in 2 Availability Zones with private subnets only: no internet gateway, no NAT gateway (~$33/month
  *     saved). The Lambdas inside reach S3 through a free gateway endpoint and the database directly.

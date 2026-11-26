@@ -8,7 +8,7 @@ import { App, Tags } from 'aws-cdk-lib'
 import { AppStack } from './app-stack'
 import { DataStack } from './data-stack'
 import { bundledCode } from './lambda'
-import { readSettings } from './settings'
+import { PROJECT_TAG, readSettings } from './settings'
 
 const app = new App()
 const settings = readSettings(app)
@@ -30,5 +30,5 @@ new AppStack(app, `Underrated-${settings.stage}-app`, {
   description: 'Underrated Prompts: storage, sign-in, API, CDN, publisher, alarms',
 })
 
-Tags.of(app).add('project', 'underrated-prompts')
+Tags.of(app).add(PROJECT_TAG.key, PROJECT_TAG.value)
 Tags.of(app).add('stage', settings.stage)
