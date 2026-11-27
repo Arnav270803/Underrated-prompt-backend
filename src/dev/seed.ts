@@ -40,6 +40,7 @@ interface SeedFile {
 
 const SEED_DIR = new URL('./seed/', import.meta.url)
 export const DEMO_EMAIL_DOMAIN = 'demo.local'
+const DEMO_VISITORS = 41_927
 
 /** Splits `total` over `parts` slots, newest first, a little heavier on recent days. */
 function spread(total: number, parts: number): number[] {
@@ -162,7 +163,14 @@ export async function seedDemo(deps: Pick<Deps, 'db' | 'storage' | 'clock' | 'lo
       await insertOutbox(q, 'publish', p.id)
     }
 
-    await q.query('UPDATE site_stats SET visitors = 41927 WHERE id = 1')
+    // A believable audience for the Visitors counter, as real visitor rows, so the daily re-check (visitors table
+    // → counter) keeps the number.
+    await q.query(
+      `INSERT INTO visitors (id, first_seen, counted)
+       SELECT gen_random_uuid(), $1::timestamptz - random() * interval '60 days', true FROM generate_series(1, $2::int)`,
+      [new Date(now), DEMO_VISITORS],
+    )
+    await q.query('UPDATE site_stats SET visitors = $1 WHERE id = 1', [DEMO_VISITORS])
   })
   deps.log.info('Demo content loaded', { creators: data.creators.length, prompts: data.prompts.length })
   return { prompts: data.prompts.length }

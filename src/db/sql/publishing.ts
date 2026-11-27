@@ -120,6 +120,26 @@ export async function reconcileLikes(q: Queryable): Promise<number> {
   return rowCount
 }
 
+/**
+ * Re-derives the Visitors total from the `visitors` table (the source of truth: one row per browser, `counted`
+ * once it counts), minus visitor tallies still waiting to be added. Run it in the same repeatable-read
+ * transaction as the counting, like `reconcileLikes`. Returns whether the total had drifted.
+ */
+export async function reconcileVisitors(q: Queryable): Promise<boolean> {
+  const { rowCount } = await q.query(
+    `WITH truth AS (
+       SELECT GREATEST(
+                (SELECT count(*) FROM visitors WHERE counted)
+                - (SELECT COALESCE(sum(delta), 0) FROM tallies WHERE kind = 'visitor' AND delta > 0),
+                0) AS visitors
+     )
+     UPDATE site_stats SET visitors = truth.visitors
+     FROM truth
+     WHERE site_stats.id = 1 AND site_stats.visitors <> truth.visitors`,
+  )
+  return rowCount > 0
+}
+
 export async function ensureStatsRow(q: Queryable, promptId: string, now: Date): Promise<void> {
   await q.query(`INSERT INTO prompt_stats (prompt_id, updated_at) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [
     promptId,

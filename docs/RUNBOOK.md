@@ -71,7 +71,7 @@ Then:
 - **Budget tag (next day):** `npm run deploy -- cost-tag`, so the budget and kill switch start counting this project's costs (see [Kill switch](#kill-switch)).
 - **Frontend:** `npm run deploy -- frontend` (from this folder, with the frontend repo at `../frontend`). It writes the frontend's `.env.production.local` from the stack outputs, builds it and uploads it.
 - **Admin:** `npm run deploy -- admin --email <your gmail>`, then the backend deploy again (see [Making someone an admin](#making-someone-an-admin)). It works before your first sign-in.
-- **Smoke test:** `npm run smoke -- --base <SiteUrl> --api-url https://<ApiId>.execute-api.us-east-1.amazonaws.com`. It also checks that the raw API address refuses direct calls and that visitor IPs come from CloudFront (see [Visitor IP](#visitor-ip)). For the signed-in steps, copy your ID token from the browser (DevTools → Application → Local storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
+- **Smoke test:** `npm run smoke -- --base <SiteUrl> --api-url https://<ApiId>.execute-api.us-east-1.amazonaws.com`. It also checks that the raw API address refuses direct calls and that visitor IPs come from CloudFront (see [Visitor IP](#visitor-ip)). Its browser says it's the smoke test (`underrated-smoke` in its user agent), so it never adds to the Visitors or Live counters, or to a prompt's views and copies. For the signed-in steps, copy your ID token from the browser (DevTools → Application → Local storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
 
 The firewall stays **off** until launch: on pay-as-you-go it costs about $7/month, and CloudFront's free allowance (1 TB and 10 million requests a month) covers testing.
 
@@ -121,7 +121,7 @@ While paused, the site's pages still load from the CDN, but likes, sign-in actio
 
 ## Launch
 
-1. Clear the test data (ask Claude: the database and the public files are reset together).
+1. Clear the test data (ask Claude: the database and the public files are reset together). The Visitors counter follows the `visitors` table (re-derived from it once a day), so it starts again from the visitors who arrive after the reset.
 2. Optional: a domain, with an ACM certificate in `us-east-1`; deploy with `--domain` and `--certificate-arn`.
 3. Make sure the AWS account is on the **Paid plan** (Billing → *Upgrade plan*; credits carry over). The CloudFront flat-rate plans need it, and the next deploy brings the database back to 7 days of backups.
 4. Deploy with `--waf`, then CloudFront console → the distribution → *Pricing plan* → **Free** flat-rate plan. The plan includes the firewall; once on it, the firewall must stay on.
@@ -193,6 +193,9 @@ SELECT status, count(*) FROM prompts GROUP BY status;
 SELECT * FROM admin_log ORDER BY created_at DESC LIMIT 20;
 SELECT kind, count(*) FROM outbox GROUP BY kind;          -- work waiting for the publisher
 SELECT count(*) FROM tallies;                             -- likes/views waiting to be counted
+SELECT count(*) FILTER (WHERE counted) AS counted, count(*) AS browsers FROM visitors;
+                                     -- the Visitors counter is `counted` (re-derived from this table daily)
+SELECT visitors, live, updated_at FROM site_stats;        -- what the header shows (data/stats/site.json)
 ```
 
 Never edit an applied migration file; add a new numbered one.

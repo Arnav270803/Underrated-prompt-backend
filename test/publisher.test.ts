@@ -393,6 +393,24 @@ describe('publisher', () => {
     expect(JSON.parse(new TextDecoder().decode(digest!.bytes))).toMatchObject({ pending: 1 })
   })
 
+  it('once a day, re-derives the Visitors total from the visitors table', async () => {
+    const counted = async () =>
+      (await t.db.query<{ n: number }>('SELECT count(*)::int AS n FROM visitors WHERE counted')).rows[0]!.n
+    await t.db.query('UPDATE site_stats SET visitors = 999 WHERE id = 1')
+    // A new browser whose tally the same run adds up: counted once, not twice.
+    await t.visitor('192.0.2.201')
+    t.advance(DAY)
+    const result = await publish()
+    expect(result.tasks).toContain('daily')
+    expect(result.visitors).toBe(await counted())
+    expect((await read<{ visitors: number }>(FILE_PATHS.siteStats))!.visitors).toBe(await counted())
+    // Other runs leave a correct total alone.
+    t.advance(MINUTE)
+    await t.visitor('192.0.2.202')
+    t.advance(MINUTE)
+    expect((await publish()).visitors).toBe(await counted())
+  })
+
   it('splits long lists into pages of 20, up to 5 pages', async () => {
     for (let i = 0; i < 21; i++) await t.publish({ title: `Bulk prompt number ${i}` })
     await publish()

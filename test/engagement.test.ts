@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { heartbeatResponse } from '../src/contract/schemas'
-import { MINUTE, SECOND } from '../src/core/time'
+import { TEST_CLIENT_TOKEN } from '../src/core/ip'
+import { DAY, HOUR, MINUTE, SECOND } from '../src/core/time'
 import { countTallies, refreshLive } from '../src/db/sql/publishing'
 import { createTestApp, type TestApp } from './helpers/app'
 import { usingRealPostgres } from './helpers/db'
@@ -26,6 +27,30 @@ async function tallies(kind: string, promptId?: string): Promise<number> {
 async function clearTallies() {
   await t.db.query('DELETE FROM tallies')
 }
+
+async function lastSeen(visitorId: string): Promise<number | null> {
+  const { rows } = await t.db.query<{ last_seen: Date }>('SELECT last_seen FROM presence WHERE visitor_id = $1', [
+    visitorId,
+  ])
+  return rows[0] ? new Date(rows[0].last_seen).getTime() : null
+}
+
+/** Everything a heartbeat can write, to check that one wrote nothing. */
+async function engagementState(visitorId: string) {
+  const { rows } = await t.db.query<{ v: string }>(
+    `SELECT json_build_object(
+       'presence', (SELECT last_seen FROM presence WHERE visitor_id = $1),
+       'visitor', (SELECT row_to_json(v) FROM visitors v WHERE id = $1),
+       'tallies', (SELECT count(*) FROM tallies),
+       'rate', (SELECT COALESCE(sum(count), 0) FROM rate_counters),
+       'seen', (SELECT count(*) FROM seen_today)
+     )::text AS v`,
+    [visitorId],
+  )
+  return rows[0]!.v
+}
+
+const SMOKE_UA = `Mozilla/5.0 (${TEST_CLIENT_TOKEN}; smoke test) AppleWebKit/537.36 Chrome/142.0 Safari/537.36`
 
 describe('heartbeat', () => {
   it('registers a new browser, counts it once and returns the counters', async () => {
@@ -75,10 +100,71 @@ describe('heartbeat', () => {
     await t.request('POST', '/api/presence', { visitor: id, body: { viewed: [published] } })
     expect(await tallies('view', published)).toBe(1)
 
-    // A heartbeat sooner than 20 seconds after the last one is ignored entirely.
+    // A heartbeat sooner than 20 seconds after the last one (a tab closing just after another tab's heartbeat)
+    // leaves presence alone, but the views it carries still count.
     const other = await t.visitor()
+    const seen = await lastSeen(other)
+    t.advance(5 * SECOND)
     await t.request('POST', '/api/presence', { visitor: other, body: { viewed: [published] } })
-    expect(await tallies('view', published)).toBe(1)
+    expect(await tallies('view', published)).toBe(2)
+    expect(await lastSeen(other)).toBe(seen)
+
+    // Browsers over the per-IP limit aren't counted, and neither are their views.
+    const crowded = '198.51.100.70'
+    for (let i = 0; i < 60; i++) await t.visitor(crowded)
+    const uncounted = randomUUID()
+    await t.request('POST', '/api/presence', { visitor: uncounted, ip: crowded, body: { viewed: [published] } })
+    expect(await tallies('view', published)).toBe(2)
+  })
+
+  it('counts a browser once, however often it comes back', async () => {
+    await clearTallies()
+    const id = randomUUID()
+    for (const gap of [0, 30 * SECOND, HOUR, 7 * DAY]) {
+      t.advance(gap)
+      expect((await t.request('POST', '/api/presence', { visitor: id, body: {} })).status).toBe(200)
+    }
+    expect(await tallies('visitor')).toBe(1)
+    const { rows } = await t.db.query<{ n: number }>('SELECT count(*)::int AS n FROM visitors WHERE id = $1', [id])
+    expect(rows[0]!.n).toBe(1)
+  })
+
+  it('writes nothing for heartbeats closer together than 20 seconds (reloads, more tabs)', async () => {
+    const id = await t.visitor()
+    const before = await engagementState(id)
+    for (let i = 0; i < 6; i++) {
+      t.advance(3 * SECOND)
+      expect((await t.request('POST', '/api/presence', { visitor: id, body: { viewed: [] } })).status).toBe(200)
+    }
+    expect(await engagementState(id)).toBe(before)
+    // The next one after the gap keeps the browser live.
+    t.advance(3 * SECOND)
+    await t.request('POST', '/api/presence', { visitor: id, body: {} })
+    expect(await lastSeen(id)).toBe(t.now().getTime())
+  })
+
+  it("registers the project's smoke test but never counts it: not a visitor, not live, no views, no copies", async () => {
+    const published = await t.publish()
+    await clearTallies()
+    const id = randomUUID()
+    const headers = { 'user-agent': SMOKE_UA }
+    const beat = await t.request('POST', '/api/presence', { visitor: id, body: { viewed: [published] }, headers })
+    expect(beat.status).toBe(200)
+    expect(heartbeatResponse.parse(beat.json).next).toBeGreaterThan(0)
+    expect(await tallies('visitor')).toBe(0)
+    expect(await tallies('view')).toBe(0)
+    const { rows } = await t.db.query<{ counted: boolean }>('SELECT counted FROM visitors WHERE id = $1', [id])
+    expect(rows).toEqual([{ counted: false }])
+    expect(await lastSeen(id)).toBeNull()
+
+    // Known to the server, so the routes that need a registered browser can be tried.
+    expect((await t.request('PUT', `/api/prompts/${published}/like`, { visitor: id, headers })).json).toEqual({
+      liked: true,
+    })
+    expect((await t.request('POST', `/api/prompts/${published}/copy`, { visitor: id, headers })).json).toEqual({
+      counted: false,
+    })
+    expect(await tallies('copy')).toBe(0)
   })
 
   it('caps views per heartbeat', async () => {

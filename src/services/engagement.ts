@@ -4,7 +4,7 @@
  */
 import type { CopyResponse, HeartbeatResponse, LikeResponse, ReportRequest } from '../contract/schemas'
 import { fail } from '../core/errors'
-import { ipHash, looksLikeBot } from '../core/ip'
+import { ipHash, isTestClient, looksLikeBot } from '../core/ip'
 import { RATE_LIMITS } from '../core/limits'
 import { addMs, endOfUtcDay, HOUR, MINUTE, utcDay, utcHour, utcMinute } from '../core/time'
 import {
@@ -50,13 +50,24 @@ export function createEngagementService({ db, config, clock }: Deps) {
     /**
      * Registers the browser (counted as a visitor unless its IP already brought in too many new browsers),
      * marks it live, and counts the prompts it viewed since the last heartbeat. Bots get the numbers back
-     * but leave no trace.
+     * but leave no trace. A browser is counted once, ever: the `visitors` primary key is its ID.
+     *
+     * Writes, for a browser already counted: its presence row, at most once per `heartbeatMinSeconds`, and any
+     * new views. Nothing else. (The browser itself sends one heartbeat per interval, whatever its tabs and reloads.)
      */
     async heartbeat(visitor: Visitor, viewed: string[]): Promise<HeartbeatResponse> {
       if (looksLikeBot(visitor.userAgent)) return siteCounters()
       const now = clock()
+      if (isTestClient(visitor.userAgent)) {
+        // The smoke test: known to the server, so it can try likes and copies; never a visitor, never live.
+        await registerVisitor(db, visitor.visitorId, now)
+        return siteCounters()
+      }
       await db.tx(async (q) => {
-        if (!(await touchPresence(q, visitor.visitorId, now, RATE_LIMITS.heartbeatMinSeconds))) return
+        // Too soon after this browser's last heartbeat (another tab, a page being closed): presence is left as
+        // it is, but views it carries still count, so they aren't lost.
+        const fresh = await touchPresence(q, visitor.visitorId, now, RATE_LIMITS.heartbeatMinSeconds)
+        if (!fresh && !viewed.length) return
         const { isNew, counted: alreadyCounted } = await registerVisitor(q, visitor.visitorId, now)
         let counted = alreadyCounted
         if (isNew) {
@@ -130,6 +141,8 @@ export function createEngagementService({ db, config, clock }: Deps) {
           addMs(now, 2 * MINUTE),
         )
         await publishedPrompt(q, promptId)
+        // The smoke test checks the route works without adding a copy to a real prompt.
+        if (isTestClient(visitor.userAgent)) return { counted: false }
         return { counted: await recordCopy(q, utcDay(now), visitor.visitorId, promptId, now) }
       })
     },

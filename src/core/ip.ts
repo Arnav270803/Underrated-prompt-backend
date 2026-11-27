@@ -42,9 +42,22 @@ export function ipHash(ip: string, secret: string, day: string): string {
   return hmacBase64Url(`${secret}:${day}`, ip).slice(0, 22)
 }
 
-const BOT =
-  /bot|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit|embedly|quora link|whatsapp|telegram/i
+// Telegram's link-preview fetcher ("TelegramBot") is caught by "bot". "Telegram" alone would also catch people
+// reading the site in Telegram's in-app browser on Android, whose user agent ends in "Telegram-Android/…".
+const BOT = /bot|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit|embedly|quora link|whatsapp/i
 
 export function looksLikeBot(userAgent: string | undefined): boolean {
   return !userAgent || BOT.test(userAgent)
+}
+
+/** The user-agent token of this project's own test tools (scripts/smoke.ts). */
+export const TEST_CLIENT_TOKEN = 'underrated-smoke'
+
+/**
+ * This project's own smoke test. The server registers its browser (so likes and copies can be tried) but never
+ * counts it as a visitor, shows it as live, or counts its views and copies. Claiming to be one only takes your
+ * own browser out of the counts, so there's nothing to gain by faking it.
+ */
+export function isTestClient(userAgent: string | undefined): boolean {
+  return Boolean(userAgent?.toLowerCase().includes(TEST_CLIENT_TOKEN))
 }

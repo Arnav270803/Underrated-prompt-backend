@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { randomId } from '../src/core/ids'
 import { readImageInfo, readJpegInfo } from '../src/core/image'
-import { clientIp, ipHash, looksLikeBot } from '../src/core/ip'
+import { clientIp, ipHash, isTestClient, looksLikeBot } from '../src/core/ip'
 import { heartbeatInterval } from '../src/core/limits'
 import { type RankInput, sortIds, trendingScore, underratedOrder, windowOrder } from '../src/core/ranking'
 import { readWebpInfo } from '../src/core/webp'
@@ -42,6 +42,25 @@ describe('client IP', () => {
     expect(looksLikeBot('Mozilla/5.0 (Windows NT 10.0) Chrome/140 HeadlessChrome')).toBe(true)
     expect(looksLikeBot(undefined)).toBe(true)
     expect(looksLikeBot('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140 Safari/537.36')).toBe(false)
+  })
+
+  it("counts people in Telegram's in-app browser, not Telegram's link-preview bot", () => {
+    expect(
+      looksLikeBot(
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240805.005; wv) AppleWebKit/537.36 (KHTML, like Gecko) ' +
+          'Version/4.0 Chrome/128.0.6613.88 Mobile Safari/537.36 Telegram-Android/11.1.0 (Google Pixel 8; Android 14; SDK 34; HIGH)',
+      ),
+    ).toBe(false)
+    expect(looksLikeBot('TelegramBot (like TwitterBot)')).toBe(true)
+    expect(looksLikeBot('WhatsApp/2.24.18.80 A')).toBe(true)
+  })
+
+  it("recognizes the project's own smoke test, and nothing else", () => {
+    expect(
+      isTestClient('Mozilla/5.0 (underrated-smoke; smoke test) AppleWebKit/537.36 Chrome/142.0 Safari/537.36'),
+    ).toBe(true)
+    expect(isTestClient('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/142.0 Safari/537.36')).toBe(false)
+    expect(isTestClient(undefined)).toBe(false)
   })
 })
 

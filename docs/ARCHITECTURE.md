@@ -1,6 +1,6 @@
 # Underrated Prompt — Architecture
 
-**Status:** v1 backend built (not yet deployed) · **Last updated:** 2026-11-14
+**Status:** v1 deployed to AWS (pre-launch) · **Last updated:** 2026-11-27
 
 This document started as the proposal in the project folder and now lives in the backend repo. §0 lists what changed while building it; [BACKEND_PLAN.md](../BACKEND_PLAN.md) has the build plan and [RUNBOOK.md](RUNBOOK.md) the operating steps.
 
@@ -255,12 +255,16 @@ The header shows two numbers: **Visitors** (unique visitors since launch) and **
 
 **How visitors are counted**
 
-1. On the first visit, the browser creates a random anonymous ID (`crypto.randomUUID()`) and keeps it in `localStorage`. It isn't linked to the account, and no IP address or cookie is stored with it.
-2. Once the tab has been visible for about 3 seconds, the app sends `POST /api/presence` with that ID, then again after the number of seconds the reply asks for (60, growing by a minute per 1,000 people online, up to 5 minutes), while the tab stays visible. Background tabs, prerendered pages and instant bounces send nothing. Prompts viewed since the last heartbeat ride along, so views cost no extra requests.
-3. The first time the server sees an ID, it inserts it into `visitors` and adds a tally row. Every heartbeat also sets that ID's `last_seen` in `presence` (heartbeats less than 20 seconds apart are ignored).
+1. On the first visit, the browser creates a random anonymous ID (`crypto.randomUUID()`, or the same from `crypto.getRandomValues` on browsers without it) and keeps it in `localStorage`. It isn't linked to the account, and no IP address or cookie is stored with it.
+2. Once a tab has been visible for about 3 seconds, the app sends `POST /api/presence` with that ID, then again after the number of seconds the reply asks for (60, growing by a minute per 1,000 people online, up to 5 minutes), while a tab stays visible. Background tabs, prerendered pages and instant bounces send nothing.
+3. **One heartbeat per browser per interval.** The time of the last heartbeat, the pace and the counters it returned are shared by all of the browser's tabs through `localStorage`, so reloading, opening more tabs or clicking around sends nothing until the interval is up, and then only one tab sends it (a Web Lock where the browser has them; the server ignores a rare second one). Other tabs show the counters from that reply.
+4. Prompts viewed since the last heartbeat ride along, so views cost no extra requests. They wait in `localStorage`, so a reload or a closed tab doesn't lose them; leaving the site sends them (a `keepalive` request) unless a heartbeat went out less than 20 seconds before, in which case the next heartbeat, in any tab or on the next visit, carries them.
+5. The first time the server sees an ID, it inserts it into `visitors` and adds a tally row. Every heartbeat also sets that ID's `last_seen` in `presence`. Heartbeats less than 20 seconds apart write nothing (the views they carry still count).
 
-- **Visitors** = browsers counted so far (the publisher adds the tally rows to `site_stats`).
+- **Visitors** = browsers counted so far: the publisher adds the tally rows to `site_stats` every minute, and once a day re-derives the total from the `visitors` table (in the same snapshot as the counting, like the like counters), so the number on the site can't drift from the rows behind it.
 - **Live** = IDs with a heartbeat within twice the current interval plus 30 seconds. The app never shows less than 1, because you're there.
+
+**What a visitor writes.** A new browser: its `visitors` row, one tally row and two rate-limit counters, once, ever. After that: its `presence` row, at most once per heartbeat interval, plus any new views. A reload, another tab or a click writes nothing and, normally, sends nothing.
 
 **Example: 40,000 visitors.** Each browser counts once, the first time it shows up. Refreshing, opening more pages or tabs, and coming back next week all reuse the same ID, so they don't add to the count. Because the ID is the table's primary key, a retried request can't count twice, and thousands of people arriving in the same second can't lose a count: each arrival is its own insert, not a read-then-write of one shared number. 40,000 different browsers show 40,000.
 
@@ -275,7 +279,8 @@ The limit is that it counts browsers, not people. One person on a phone and a la
 
 **Bots and abuse**
 
-- Only browsers that run the app's JavaScript send heartbeats, so most crawlers and link-preview bots never count. The server also ignores known bot user agents, and the app skips automated browsers (`navigator.webdriver`).
+- Only browsers that run the app's JavaScript send heartbeats, so most crawlers and link-preview bots never count. The server also ignores known bot user agents (without catching people in in-app browsers: Telegram's link-preview bot is matched by "bot", not "telegram"), and the app skips automated browsers (`navigator.webdriver`).
+- The project's own smoke test says so in its user agent (`underrated-smoke`). The server registers its browser, so the like and copy routes can be tried, but never counts it as a visitor, as live, or in a prompt's views and copies. Running the smoke test against the live site leaves the counters alone.
 - A script could invent IDs to inflate the count. WAF limits plus a cap on new counted IDs per IP address (60 an hour, 300 a day, keyed by an HMAC of the IP whose key changes daily) keep that bounded. Over the cap, the browser still works but isn't counted. It's a vanity number, so approximate is acceptable.
 - The path is deliberately neutral: ad blockers block URLs containing words like `track` or `analytics`.
 
@@ -292,7 +297,7 @@ The publisher is the Lambda that turns database state into static files (`src/pu
 | every run | add up waiting tallies (at most 250,000) into the counters and the hourly/daily tables; refresh Live and the heartbeat pace; apply outbox events (approvals: copy images out, then mark the prompt live; removals: delete its files and images and ask the CDN to forget them; profile edits); write `data/stats/site.json` and `data/stats/prompts.json` if they changed |
 | every 5 minutes, and right after any content change | every feed (5 sorts × 11 type filters, up to 5 pages) and the 4 Trending windows |
 | hourly | "More like this" for a 24th of all prompts (so all of them daily), the sitemap, clean-up (expired rate counters, old hourly stats, upload slots never used) |
-| daily | re-derive like counters from the `likes` table, clear yesterday's view marks, the "prompts waiting" note |
+| daily | re-derive like counters from the `likes` table and the Visitors total from the `visitors` table, clear yesterday's view marks, the "prompts waiting" note |
 | weekly | rewrite every prompt page in batches of 200 per run, then delete any public file that no longer matches the database |
 
 Rules it follows:

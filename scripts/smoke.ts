@@ -11,9 +11,13 @@
  * public file and that the creator can't use the admin API, approves it, waits for the publisher, checks it's
  * live everywhere, likes it, checks the counter, and finally removes it again. A second prompt is rejected
  * without a reason and deleted by its creator.
+ *
+ * Its browser says it's the smoke test (TEST_CLIENT_TOKEN in its user agent): the server registers it, so the like
+ * and copy routes can be tried, but never counts it as a visitor, as live, or in a prompt's views and copies.
  */
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { TEST_CLIENT_TOKEN } from '../src/core/ip'
 
 const args = process.argv.slice(2)
 const flag = (name: string) => {
@@ -23,7 +27,7 @@ const flag = (name: string) => {
 const base = (flag('base') ?? 'http://localhost:8787').replace(/\/+$/, '')
 const local = /^http:\/\/(localhost|127\.0\.0\.1)/.test(base)
 const visitor = randomUUID()
-const UA = 'Mozilla/5.0 (smoke test) AppleWebKit/537.36 Chrome/142.0 Safari/537.36'
+const UA = `Mozilla/5.0 (${TEST_CLIENT_TOKEN}; smoke test) AppleWebKit/537.36 Chrome/142.0 Safari/537.36`
 
 let failures = 0
 const started = Date.now()
@@ -109,8 +113,22 @@ else console.log('       (no prompts live yet: the prompt page, like and copy ch
 check(Array.isArray((await file('data/search/index.json'))?.items), 'search index')
 
 /* ---------------------------------------------------------------- anonymous */
+// Locally nothing else visits, so the Visitors total must be the same before and after the smoke test's heartbeat.
+// (On a deployed site real visitors may arrive meanwhile, so it isn't checked there.)
+const visitorsNow = async () => {
+  await call('POST', '/dev/publish')
+  return (await file('data/stats/site.json'))?.visitors as number | undefined
+}
+const visitorsBefore = local ? await visitorsNow() : undefined
 const beat = await call('POST', '/api/presence', { body: { viewed: first ? [first.id] : [] } })
 check(beat.status === 200 && typeof beat.json?.next === 'number', 'heartbeat', beat)
+if (local) {
+  const visitorsAfter = await visitorsNow()
+  check(visitorsAfter === visitorsBefore, 'the smoke test is not counted as a visitor', {
+    visitorsBefore,
+    visitorsAfter,
+  })
+}
 if (first) {
   check((await call('PUT', `/api/prompts/${first.id}/like`)).json?.liked === true, 'like')
   check((await call('DELETE', `/api/prompts/${first.id}/like`)).json?.liked === false, 'unlike')

@@ -45,6 +45,7 @@ import {
   rankInputs,
   readOutbox,
   reconcileLikes,
+  reconcileVisitors,
   refreshLive,
   relatedCorpus,
   retireStaleUploads,
@@ -182,14 +183,16 @@ class Run {
     const hourly = await this.isDue('hourly')
     const ranking = await this.isDue('ranking')
 
-    // 1. Counting. Once a day the like counters are also re-derived from the likes table, in the same
-    //    snapshot as the counting, so a like arriving meanwhile is neither lost nor counted twice.
+    // 1. Counting. Once a day the like counters and the Visitors total are also re-derived from the likes and
+    //    visitors tables, in the same snapshot as the counting, so a like or a new browser arriving meanwhile
+    //    is neither lost nor counted twice.
     const counted = await this.step('count', () =>
       daily
         ? db.tx(
             async (q) => {
               const result = await countTallies(q, now, PUBLISHER.tallyBatch)
               await reconcileLikes(q)
+              if (await reconcileVisitors(q)) this.deps.log.warn('The Visitors total had drifted; re-derived it')
               return result
             },
             { isolation: 'repeatable read' },
