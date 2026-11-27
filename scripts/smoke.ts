@@ -99,10 +99,11 @@ if (!local) {
 const site = await file('data/stats/site.json')
 check(typeof site?.visitors === 'number', 'site counters file', site)
 const feed = await file('data/feed/trending/all/1.json')
-check(Array.isArray(feed?.items) && feed.items.length > 0, 'trending feed has prompts', feed?.items?.length)
+check(Array.isArray(feed?.items), 'trending feed file', feed)
 const first = feed?.items?.[0]
-const page = first ? await file(`data/p/${first.id}.json`) : null
-check(page?.prompt?.id === first?.id, 'prompt page file')
+if (first) check((await file(`data/p/${first.id}.json`))?.prompt?.id === first.id, 'prompt page file')
+// A new site has no prompts yet: its feeds exist, empty.
+else console.log('       (no prompts live yet: the prompt page, like and copy checks need one)')
 check(Array.isArray((await file('data/search/index.json'))?.items), 'search index')
 
 /* ---------------------------------------------------------------- anonymous */
