@@ -89,8 +89,18 @@ export const promptRequest = z.object({
   settings: z.string().trim().max(L.settings, 'Keep settings to one short line').default(''),
 })
 
+/** Removing a published prompt: the creator sees the reason, so one is required. */
 export const moderationRequest = z.object({
   reason: z.string().trim().min(3, 'Give a short reason').max(L.moderationReason),
+})
+
+/** Rejecting a submission: a reason is optional (the creator sees it when there is one). */
+export const rejectRequest = z.object({
+  reason: z
+    .string()
+    .trim()
+    .max(L.moderationReason, `Keep the reason under ${L.moderationReason} characters`)
+    .default(''),
 })
 
 export const resolveReportRequest = z.object({
@@ -258,6 +268,7 @@ export type PromptRequest = z.input<typeof promptRequest>
 export type PromptInput = z.output<typeof promptRequest>
 export type ProfileInput = z.output<typeof profileRequest>
 export type UploadRequest = z.input<typeof uploadRequest>
+export type RejectRequest = z.input<typeof rejectRequest>
 
 export type Stats = z.infer<typeof statsSchema>
 export type Author = z.infer<typeof authorSchema>

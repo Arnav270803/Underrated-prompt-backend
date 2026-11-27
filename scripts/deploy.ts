@@ -7,7 +7,8 @@
  *   npm run deploy -- --google-client-id <id> --alert-email you@example.com [--auth-prefix <prefix>]
  *                     [--waf] [--domain example.com --certificate-arn <arn>] [--stage prod] [--yes]
  *   npm run deploy -- frontend [--frontend ../frontend]      builds the frontend for AWS and uploads it
- *   npm run deploy -- admin --email you@gmail.com            makes a signed-in user an admin
+ *   npm run deploy -- admin --email you@gmail.com            sets the admin list (who may review); the next
+ *                                                            backend deploy applies it
  *   npm run deploy -- cost-tag                               lets the budget see this project's costs (once,
  *                                                            a day after the first deploy)
  *
@@ -20,6 +21,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { PROJECT_TAG, parameterNames } from '../infra/settings'
+import { parseAdminEmails } from '../src/core/admins'
 import { aws, awsJson, confirmAccount, profile, region, run, stackNames, stackOutputs, verifyAccount } from './aws-cli'
 
 const args = process.argv.slice(2)
@@ -122,26 +124,53 @@ async function deployFrontend() {
 
 /* ---------------------------------------------------------------- admin */
 
+const ADMIN_GROUP = 'admin'
+
+/** The admin list saved in SSM (empty if it was never set). */
+function readAdminEmails(): string[] {
+  const result = aws(['ssm', 'get-parameter', '--name', parameterNames(stage).adminEmails], true)
+  return result.ok ? parseAdminEmails(JSON.parse(result.out).Parameter?.Value) : []
+}
+
+/**
+ * Sets the admin list: the only accounts the admin routes accept (verified email, any letter case). It works
+ * before the person has ever signed in. The Cognito `admin` group is kept in step with the list, for the AWS
+ * console; it grants nothing by itself. The API picks the list up on the next backend deploy.
+ */
 async function makeAdmin() {
   verifyAccount()
-  const email = flag('email')
-  if (!email) throw new Error('Usage: npm run deploy -- admin --email you@gmail.com')
+  const raw = flag('email')
+  if (!raw) throw new Error('Usage: npm run deploy -- admin --email you@gmail.com   (several: a@x.com,b@y.com)')
+  const emails = parseAdminEmails(raw)
+  const name = parameterNames(stage).adminEmails
+  aws(['ssm', 'put-parameter', '--name', name, '--type', 'String', '--overwrite', '--value', emails.join(',')])
+  console.log(`Admin list saved in SSM (${name}): ${emails.join(', ')}`)
+
   const poolId = stackOutputs(appStack).UserPoolId
-  if (!poolId) throw new Error(`Stack ${appStack} not found.`)
-  const users = awsJson(['cognito-idp', 'list-users', '--user-pool-id', poolId, '--filter', `email = "${email}"`])
-  const user = users.Users?.[0]
-  if (!user) throw new Error(`No user with ${email} yet. Sign in on the site once first.`)
-  aws([
-    'cognito-idp',
-    'admin-add-user-to-group',
-    '--user-pool-id',
-    poolId,
-    '--group-name',
-    'admin',
-    '--username',
-    user.Username,
-  ])
-  console.log(`${email} is now an admin. Sign out and in again on the site to get the admin pages.`)
+  if (poolId) {
+    const emailOf = (user: { Attributes?: Array<{ Name: string; Value: string }> }) =>
+      (user.Attributes?.find((a) => a.Name === 'email')?.Value ?? '').toLowerCase()
+    const group = ['--user-pool-id', poolId, '--group-name', ADMIN_GROUP]
+    for (const member of awsJson(['cognito-idp', 'list-users-in-group', ...group]).Users ?? []) {
+      if (emails.includes(emailOf(member))) continue
+      aws(['cognito-idp', 'admin-remove-user-from-group', ...group, '--username', member.Username])
+      console.log(`  ${emailOf(member) || member.Username}: not on the list, taken out of the admin group`)
+    }
+    for (const email of emails) {
+      const user = awsJson(['cognito-idp', 'list-users', '--user-pool-id', poolId, '--filter', `email = "${email}"`])
+        .Users?.[0]
+      if (!user) {
+        console.log(`  ${email}: hasn't signed in yet. Nothing to do: the admin pages appear on their first sign-in.`)
+        continue
+      }
+      aws(['cognito-idp', 'admin-add-user-to-group', ...group, '--username', user.Username])
+      console.log(`  ${email}: signed in before, added to the admin group too`)
+    }
+  }
+  console.log(
+    '\nThe API applies the list on the next backend deploy (your usual `npm run deploy -- ...` command).\n' +
+      'Admins see the "Admin" link once it is live (sign out and in again if a tab was already open).',
+  )
 }
 
 /* ---------------------------------------------------------------- cost tag */
@@ -246,6 +275,10 @@ async function deployBackend() {
     console.log('  Google        no --google-client-id: the site deploys, but sign-in stays off until you add it')
   }
   console.log(`  Firewall      ${has('waf') ? 'on' : 'off (until launch)'}`)
+  const adminEmails = readAdminEmails()
+  console.log(
+    `  Admins        ${adminEmails.length ? adminEmails.join(', ') : 'none yet: npm run deploy -- admin --email <your gmail>'}`,
+  )
   if (has('check')) {
     console.log(`  Cost tag      ${costTag(false)}`)
     return
@@ -287,6 +320,7 @@ async function deployBackend() {
     ['lambdaCaps', String(lambdaCaps)],
     ['freePlan', String(freePlan)],
     ['waf', has('waf') ? 'true' : 'false'],
+    ['adminEmails', adminEmails.join(',')],
   ].flatMap(([key, value]) => (value ? ['-c', `${key}=${value}`] : []))
   mkdirSync('.deploy', { recursive: true })
   const cdk = (stackName: string) =>
@@ -336,7 +370,7 @@ Deployed: ${outputs.SiteUrl}
 Next:
   - Confirm the subscription email AWS just sent (alarms and budget alerts).
   - Upload the site:          npm run deploy -- frontend
-  - Sign in once, then admin: npm run deploy -- admin --email <your gmail>
+  - Admin list:               ${adminEmails.length ? adminEmails.join(', ') : 'none yet: npm run deploy -- admin --email <your gmail>, then deploy again'}
   - Smoke test:               npm run smoke -- --base ${outputs.SiteUrl} --api-url https://${outputs.ApiId}.execute-api.${region}.amazonaws.com
   - Google sign-in goes back to: ${outputs.GoogleRedirectUri} (must be in the Google client's redirect URIs)`)
 }

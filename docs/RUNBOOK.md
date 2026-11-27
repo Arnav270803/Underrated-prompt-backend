@@ -26,7 +26,7 @@ How to deploy and run the backend in AWS. Everything here happens in `us-east-1`
 | Stack | Holds |
 |---|---|
 | `Underrated-prod-data` | VPC (private subnets only, S3 gateway endpoint), PostgreSQL 18 on `db.t4g.micro`, the `migrate` Lambda. Termination-protected; the database also has deletion protection and is kept if the stack is deleted. |
-| `Underrated-prod-app` | site bucket and uploads bucket, Cognito (Google sign-in, `admin` group), the `engage`, `api`, `publisher` and `ops` Lambdas, the HTTP API, CloudFront with its routing function and firewall, the every-minute schedule, alarms, the budget and kill switch. |
+| `Underrated-prod-app` | site bucket and uploads bucket, Cognito (Google sign-in, an `admin` group mirroring the admin list), the `engage`, `api`, `publisher` and `ops` Lambdas, the HTTP API, CloudFront with its routing function and firewall, the every-minute schedule, alarms, the budget and kill switch. |
 
 Both stacks print their outputs at the end of a deploy (`.deploy/*.json` keeps a copy). The ones you'll use: `SiteUrl`, `DistributionId`, `UserPoolId`, `UserPoolClientId`, `AuthDomain`, `GoogleRedirectUri`, `SiteBucketName`, `PublisherFunctionName`, `OpsFunctionName`, `MigrateFunctionName`.
 
@@ -70,7 +70,7 @@ Then:
 - **Alarm email:** click the confirmation link in the email AWS sends to `--alert-email`.
 - **Budget tag (next day):** `npm run deploy -- cost-tag`, so the budget and kill switch start counting this project's costs (see [Kill switch](#kill-switch)).
 - **Frontend:** `npm run deploy -- frontend` (from this folder, with the frontend repo at `../frontend`). It writes the frontend's `.env.production.local` from the stack outputs, builds it and uploads it.
-- **Admin:** sign in on the site with Google once, then `npm run deploy -- admin --email <your gmail>`, then sign out and in again.
+- **Admin:** `npm run deploy -- admin --email <your gmail>`, then the backend deploy again (see [Making someone an admin](#making-someone-an-admin)). It works before your first sign-in.
 - **Smoke test:** `npm run smoke -- --base <SiteUrl> --api-url https://<ApiId>.execute-api.us-east-1.amazonaws.com`. It also checks that the raw API address refuses direct calls and that visitor IPs come from CloudFront (see [Visitor IP](#visitor-ip)). For the signed-in steps, copy your ID token from the browser (DevTools → Application → Local storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
 
 The firewall stays **off** until launch: on pay-as-you-go it costs about $7/month, and CloudFront's free allowance (1 TB and 10 million requests a month) covers testing.
@@ -132,16 +132,21 @@ While paused, the site's pages still load from the CDN, but likes, sign-in actio
 
 ## Making someone an admin
 
-Admins are the Cognito group `admin`. The person signs in once (that creates their user), then `npm run deploy -- admin --email <their gmail>`. They sign out and in again (the group is in the token). By hand, the same thing is:
+Admins are the people on the **admin list**: Google accounts whose verified email is on it, compared without regard to letter case. The server checks it on every admin request (`/api/admin/*` and every moderation action): signed out gets 401, signed in but not on the list gets 403. Hiding the review page is not the protection.
 
 ```sh
-aws cognito-idp list-users --region us-east-1 --user-pool-id <UserPoolId> \
-  --query "Users[].{name:Username,email:Attributes[?Name=='email']|[0].Value}"
-aws cognito-idp admin-add-user-to-group --region us-east-1 --user-pool-id <UserPoolId> \
-  --group-name admin --username <name from the list, e.g. google_1234…>
+npm run deploy -- admin --email you@gmail.com      # several: a@gmail.com,b@gmail.com (replaces the list)
+npm run deploy -- --google-client-id <id> --auth-prefix <prefix> --yes    # your usual backend deploy, to apply it
 ```
 
-They need to sign out and in again (the group is in the token).
+The first command saves the list in SSM (`/underrated/prod/admin-emails`, free) and keeps the Cognito group `admin` in step with it (adds listed people who have signed in, takes everyone else out). The group is only a mirror for the AWS console: being in it grants nothing. The list works before the person has ever signed in: the admin pages (the **Admin** link in the sidebar, or at the top on a phone, and `/admin`) appear on their first sign-in. Each backend deploy reads the list and gives it to the `api` Lambda (`ADMIN_EMAILS`); `npm run deploy -- --check` shows it. With no list, nobody is an admin.
+
+Check what's live without signing in:
+
+```sh
+aws lambda get-function-configuration --profile underrated --region us-east-1 --function-name <ApiFunction name> \
+  --query Environment.Variables.ADMIN_EMAILS
+```
 
 ---
 
@@ -237,7 +242,7 @@ npm run check            # typecheck, lint, all tests (PGlite)
 npm run smoke            # end-to-end over HTTP against the dev server
 ```
 
-The frontend's dev server proxies to it; sign in with the dev sign-in (any email; tick "admin" to review).
+The frontend's dev server proxies to it; sign in with the dev sign-in (any email; tick "admin" to review). To try it the way AWS does it, start the backend with `ADMIN_EMAILS=you@example.com`: then only that email is an admin and the tick box does nothing.
 
 Tests against real PostgreSQL (needs Docker):
 

@@ -403,4 +403,58 @@ describe('publisher', () => {
     expect(second.items.length).toBe(first.total - 20)
     await validateAll()
   }, 60_000)
+
+  // Last: it leaves prompts waiting, which the digest test above counts.
+  it('never publishes a prompt, or its images, until an admin approves it; then it shows in its category', async () => {
+    // A new creator with nothing approved: one prompt waiting, one turned down (without a reason).
+    const waiting = await submitWithImage('newcomer', {
+      title: 'Regex explainer',
+      type: 'coding',
+      tools: ['Claude'],
+      body: 'Explain the regular expression {{pattern}} piece by piece, then give two strings it matches and one it does not.',
+    })
+    const turnedDown = await submitWithImage('newcomer', { title: 'Not this one' })
+    const rejected = await t.request('POST', `/api/admin/prompts/${turnedDown}/reject`, { token: await t.admin() })
+    expect(rejected.status).toBe(200)
+
+    // Every scheduled job, the weekly rebuild and its sweep included.
+    t.advance(DAY)
+    await publish(['ranking', 'hourly', 'daily', 'rebuild'])
+    const { rows } = await t.db.query<{ id: string }>(`SELECT id FROM prompts WHERE status IN ('pending', 'rejected')`)
+    expect(rows.map((r) => r.id)).toEqual(expect.arrayContaining([waiting, turnedDown]))
+    const files = await validateAll()
+    const keys = await allKeys()
+    const sitemapXml = (await text(FILE_PATHS.sitemap))!
+    for (const { id } of rows) {
+      expect(mentions(files).get(id), id).toBeUndefined() // no feed, trending list, search entry or page
+      expect(
+        keys.filter((key) => key.includes(id)),
+        id,
+      ).toEqual([]) // no data/p, og/ or img/ file
+      expect(sitemapXml).not.toContain(id)
+    }
+    // Nothing of theirs is approved, so they have no public creator page either.
+    expect(await exists(FILE_PATHS.creator('newcomer'))).toBe(false)
+    expect(sitemapXml).not.toContain('/u/newcomer')
+
+    // Approved: out with the next run, on the home feed and in the category it was submitted under.
+    await approve(waiting)
+    const result = await publish()
+    expect(result.files.images).toBe(2)
+    const shown = mentions(await validateAll()).get(waiting) ?? []
+    expect(shown).toEqual(
+      expect.arrayContaining([
+        FILE_PATHS.feed('trending', 'all', 1), // the home page
+        FILE_PATHS.feed('new', 'all', 1),
+        FILE_PATHS.feed('trending', 'coding', 1),
+        FILE_PATHS.feed('new', 'coding', 1),
+        FILE_PATHS.prompt(waiting),
+        FILE_PATHS.searchIndex,
+        FILE_PATHS.creator('newcomer'),
+      ]),
+    )
+    expect(shown.filter((key) => key.startsWith('data/feed/') && !/\/(all|coding)\//.test(key))).toEqual([])
+    expect(await text(FILE_PATHS.sitemap)).toContain(waiting)
+    expect(mentions(await validateAll()).get(turnedDown)).toBeUndefined()
+  })
 })

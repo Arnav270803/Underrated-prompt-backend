@@ -3,6 +3,7 @@
  * Everything has a safe default except the Google client ID, which you create in Google Cloud Console.
  */
 import type { App } from 'aws-cdk-lib'
+import { parseAdminEmails } from '../src/core/admins'
 
 export interface Settings {
   stage: string
@@ -38,6 +39,11 @@ export interface Settings {
   killSwitchUsd: number
   /** Extra sign-in return addresses, e.g. "http://localhost:5173" to try real sign-in from a local frontend. */
   extraOrigins: string[]
+  /**
+   * Who may use the admin routes (lowercased emails). The deploy script reads the list from SSM
+   * (parameterNames().adminEmails, set by `npm run deploy -- admin --email`). Empty: nobody.
+   */
+  adminEmails: string[]
 }
 
 export function readSettings(app: App): Settings {
@@ -61,6 +67,7 @@ export function readSettings(app: App): Settings {
     budgetUsd: Number(get('budgetUsd') ?? 20),
     killSwitchUsd: Number(get('killSwitchUsd') ?? 30),
     extraOrigins: (get('extraOrigins') ?? '').split(',').filter(Boolean),
+    adminEmails: parseAdminEmails(get('adminEmails')),
   }
 }
 
@@ -70,11 +77,15 @@ export function readSettings(app: App): Settings {
  */
 export const PROJECT_TAG = { key: 'project', value: 'underrated-prompts' } as const
 
-/** SSM parameters the deploy script creates once with random values (free "standard" parameters). */
+/**
+ * SSM parameters (free "standard" ones). The two secrets: created once by the deploy script with random values.
+ * The admin list: written by `npm run deploy -- admin --email`, read by each backend deploy.
+ */
 export function parameterNames(stage: string) {
   return {
     ipHashSecret: `/underrated/${stage}/ip-hash-secret`,
     originSecret: `/underrated/${stage}/origin-verify-secret`,
+    adminEmails: `/underrated/${stage}/admin-emails`,
   }
 }
 

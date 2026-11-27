@@ -48,6 +48,8 @@ Three constraints drive every decision in this document:
 | Token sent to the API | access token | Cognito ID token | the API needs the email and can't call Cognito from inside the VPC |
 | Daily review email | a Lambda outside the VPC invokes one inside it | the publisher drops a note in the private bucket; the `ops` Lambda (outside the VPC) emails it | no cross-VPC invoke needed |
 | Publishing an approval | files written when the outbox is read | a prompt becomes **live** (`prompts.live_at`) only after its images are copied; lists never show a half-published prompt | correct under concurrency |
+| Who is an admin | the Cognito `admin` group | an **admin list** of emails (SSM → the `api` Lambda's `ADMIN_EMAILS`): a verified email on the list, any letter case; the group only mirrors it | the owner is the only reviewer, enforced by the server; works before their first sign-in |
+| Rejecting | with a reason | the reason is optional | quick reviews |
 
 ---
 
@@ -229,15 +231,15 @@ sequenceDiagram
 stateDiagram-v2
   [*] --> pending: user submits
   pending --> published: admin approves
-  pending --> rejected: admin rejects with a reason
+  pending --> rejected: admin rejects (reason optional)
   pending --> [*]: author withdraws
   published --> removed: admin removes or author deletes
   rejected --> [*]
   removed --> [*]
 ```
 
-1. `POST /api/prompts` validates the input with Zod, checks the user's limits, rejects exact duplicates (a unique index on a hash of the normalized text) and stores the prompt as `pending`.
-2. You review at `/admin`, a lazy-loaded screen with keyboard shortcuts (approve / reject with reason / next). The server checks the `admin` Cognito group on every admin route; hiding the page in the UI is not the protection.
+1. `POST /api/prompts` validates the input with Zod, checks the user's limits, rejects exact duplicates (a unique index on a hash of the normalized text) and stores the prompt as `pending` (also the column's default, migration 0003). A pending or rejected prompt is on no public file: not in a feed, a category, search, the sitemap, a creator page or a link preview, and its images stay in the private bucket. Only its author (in their profile's submissions) and the admin see it.
+2. You review at `/admin` (the **Admin** link, shown only to admins), a lazy-loaded screen with keyboard shortcuts (approve / reject with an optional reason / next). The server checks the admin list on every admin route (verified email on the list, any letter case; signed out 401, anyone else 403); hiding the page in the UI is not the protection. RUNBOOK.md, "Making someone an admin", sets the list.
 3. Approving sets `published` and adds an outbox row. Within a minute the publisher writes the prompt's data file, its link-preview page and the updated feeds.
 4. Published prompts can't be edited, which blocks "get approved, then edit it into spam". Waiting and rejected prompts can be edited; an edit sends them back to the queue.
 5. A daily email tells you how many prompts are waiting. Lambdas inside the VPC can't reach SNS without a paid endpoint, so the publisher drops a small note in the private bucket and the `ops` Lambda, outside the VPC, sends the email.
@@ -449,7 +451,7 @@ Numbered SQL files in `migrations/`, applied in order by a small runner (`src/db
 - **No long-lived AWS keys anywhere.** Locally you use IAM Identity Center (`aws sso login`); CI assumes a role through GitHub OIDC. The root user has MFA and isn't used day to day.
 - **Least privilege:** each Lambda gets only the permissions CDK's `grant*` methods give it.
 - **The database is never on the internet:** private subnets, no public IP, a security group limited to the Lambdas and CloudShell, TLS required, IAM authentication for the app.
-- **Authorization on every write:** API Gateway checks the token; the Lambda checks ownership and the admin group. The only anonymous route is the heartbeat, which can do nothing except record its own visitor ID.
+- **Authorization on every write:** API Gateway checks the token; the Lambda checks ownership and the admin list. The only anonymous route is the heartbeat, which can do nothing except record its own visitor ID.
 - **Input limits:** Zod on every input; title ≤ 80 characters, prompt ≤ 8,000, at most 5 tags, 3 images (all in `src/contract/limits.ts`). All SQL goes through parameterized queries, never string concatenation.
 - **Rate limits:** per user, counted in SQL; per IP, in WAF.
 - **Headers:** a Content Security Policy as a `<meta>` tag in `index.html` (custom header policies need a paid CloudFront tier), plus AWS's managed security-headers policy (HSTS, `nosniff`, frame options).

@@ -55,6 +55,22 @@ describe('migrations', () => {
     expect(result.skipped.length).toBeGreaterThan(0)
   })
 
+  it('holds a new prompt for review unless the insert says otherwise', async () => {
+    const { rows: users } = await db.query<{ id: string }>(
+      `INSERT INTO users (cognito_sub, email, handle, display_name)
+       VALUES ('sub-defaults', 'defaults@example.com', 'defaults', 'Defaults') RETURNING id`,
+    )
+    await db.query(
+      `INSERT INTO prompts (id, author_id, title, slug, type, what_it_does, body, content_hash)
+       VALUES ('Defaults01', $1, 'Title', 'title', 'image', 'Does a thing', 'The prompt text', 'hash-defaults')`,
+      [users[0]!.id],
+    )
+    const { rows } = await db.query<{ status: string; live_at: Date | null }>(
+      `SELECT status, live_at FROM prompts WHERE id = 'Defaults01'`,
+    )
+    expect(rows[0]).toEqual({ status: 'pending', live_at: null })
+  })
+
   it('refuses a migration that was edited after it ran', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'up-migrations-'))
     try {

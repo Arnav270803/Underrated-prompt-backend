@@ -16,6 +16,7 @@ import {
   moderationRequest,
   profileRequest,
   promptRequest,
+  rejectRequest,
   reportRequest,
   resolveReportRequest,
   uploadRequest,
@@ -131,8 +132,13 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     await next()
   }
 
+  // Every /api/admin/* route: signed in (401 otherwise), then an admin by the server's own rule (403 otherwise).
   const admin: MiddlewareHandler<AppEnv> = async (c, next) => {
-    if (!c.get('identity').isAdmin) throw fail.forbidden('Only admins can do that.')
+    const identity = c.get('identity')
+    if (!identity.isAdmin) {
+      log.warn('Admin route refused', { requestId: c.get('requestId'), path: c.req.path, sub: identity.sub })
+      throw fail.forbidden('Only admins can do that.')
+    }
     await next()
   }
 
@@ -197,7 +203,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     )
     app.post('/api/admin/prompts/:id/reject', signedIn, admin, async (c) => {
       const id = promptIdParam(c)
-      const { reason } = await readJson(c, moderationRequest)
+      const { reason } = await readJson(c, rejectRequest)
       return c.json(await s.moderation.reject(c.get('identity'), id, reason))
     })
     app.post('/api/admin/prompts/:id/remove', signedIn, admin, async (c) => {

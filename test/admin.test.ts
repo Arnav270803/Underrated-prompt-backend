@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { queueResponse, reportsResponse } from '../src/contract/schemas'
+import { loadConfig } from '../src/config'
+import { meResponse, queueResponse, reportsResponse } from '../src/contract/schemas'
+import { parseAdminEmails } from '../src/core/admins'
 import { MINUTE } from '../src/core/time'
+import { adminRule, identityFromClaims } from '../src/http/auth'
 import { createTestApp, promptInput, type TestApp } from './helpers/app'
 
 let t: TestApp
@@ -98,8 +101,11 @@ describe('approve and reject', () => {
 
   it('rejects with a reason the creator can read', async () => {
     const id = await submit('rejected')
-    const bad = await t.request('POST', `/api/admin/prompts/${id}/reject`, { token: admin, body: { reason: '' } })
-    expect(bad.status).toBe(400)
+    const long = await t.request('POST', `/api/admin/prompts/${id}/reject`, {
+      token: admin,
+      body: { reason: 'x'.repeat(301) },
+    })
+    expect(long.status).toBe(400)
     expect(
       (
         await t.request('POST', `/api/admin/prompts/${id}/reject`, {
@@ -116,6 +122,126 @@ describe('approve and reject', () => {
       status: 'rejected',
       rejectReason: 'Too similar to an existing prompt',
     })
+  })
+
+  it('rejects without a reason too: the reason is optional', async () => {
+    for (const body of [undefined, {}, { reason: '   ' }]) {
+      const id = await submit('noreason')
+      const res = await t.request('POST', `/api/admin/prompts/${id}/reject`, { token: admin, body })
+      expect(res.status, JSON.stringify(body)).toBe(200)
+      const mine = await t.request('GET', '/api/me/prompts', { token: await t.creator('noreason') })
+      expect(mine.json.items.find((s: { id: string }) => s.id === id)).toMatchObject({
+        status: 'rejected',
+        rejectReason: null,
+      })
+      const queue = queueResponse.parse((await t.request('GET', '/api/admin/queue', { token: admin })).json)
+      expect(queue.items.map((i) => i.submission.id)).not.toContain(id)
+    }
+  })
+})
+
+describe('who is an admin', () => {
+  // How API Gateway hands the verified token's claims to the Lambda: every value as text.
+  const claims = (email: string, extra: Record<string, unknown> = {}) => ({
+    sub: `sub-${email}`,
+    email,
+    email_verified: 'true',
+    token_use: 'id',
+    ...extra,
+  })
+  const aws = adminRule(loadConfig({ AUTH_MODE: 'apigw', ADMIN_EMAILS: 'Owner@Gmail.com' }))
+
+  it('in AWS, only a verified email on the admin list, in any letter case', () => {
+    expect(identityFromClaims(claims('owner@gmail.com'), aws)?.isAdmin).toBe(true)
+    expect(identityFromClaims(claims('OWNER@GMAIL.COM'), aws)?.isAdmin).toBe(true)
+    expect(identityFromClaims(claims('owner@gmail.com', { email_verified: true }), aws)?.isAdmin).toBe(true)
+    // The Cognito group alone grants nothing.
+    expect(identityFromClaims(claims('someone@gmail.com', { 'cognito:groups': '[admin]' }), aws)?.isAdmin).toBe(false)
+    // An unverified (or missing) email_verified claim isn't trusted.
+    expect(identityFromClaims(claims('owner@gmail.com', { email_verified: 'false' }), aws)?.isAdmin).toBe(false)
+    expect(identityFromClaims(claims('owner@gmail.com', { email_verified: undefined }), aws)?.isAdmin).toBe(false)
+    // Look-alikes don't match.
+    expect(identityFromClaims(claims('owner@gmail.com.evil.io'), aws)?.isAdmin).toBe(false)
+    expect(identityFromClaims(claims('xowner@gmail.com'), aws)?.isAdmin).toBe(false)
+  })
+
+  it('in AWS without an admin list, nobody (the group does not count)', () => {
+    const none = adminRule(loadConfig({ AUTH_MODE: 'apigw' }))
+    expect(identityFromClaims(claims('owner@gmail.com', { 'cognito:groups': '[admin]' }), none)?.isAdmin).toBe(false)
+  })
+
+  it('refuses access tokens and tokens without an email', () => {
+    expect(identityFromClaims(claims('owner@gmail.com', { token_use: 'access' }), aws)).toBeNull()
+    expect(identityFromClaims(claims(''), aws)).toBeNull()
+  })
+
+  it('reads the list strictly', () => {
+    expect(parseAdminEmails(' A@x.io, b@Y.io a@X.io ')).toEqual(['a@x.io', 'b@y.io'])
+    expect(parseAdminEmails(undefined)).toEqual([])
+    expect(() => parseAdminEmails('owner@gmail.com, not-an-email')).toThrow(/not-an-email/)
+    expect(() => loadConfig({ ADMIN_EMAILS: 'owner@gmail' })).toThrow(/ADMIN_EMAILS/)
+  })
+})
+
+describe('with an admin list', () => {
+  let s: TestApp
+  beforeAll(async () => {
+    s = await createTestApp({ ADMIN_EMAILS: 'Owner@Example.com' })
+  })
+  afterAll(async () => {
+    await s.close()
+  })
+
+  it('lets the listed owner in (any letter case), and nobody else, even with the admin group', async () => {
+    const creator = await s.creator('maker')
+    const res = await s.request('POST', '/api/prompts', { token: creator, body: promptInput() })
+    expect(res.status).toBe(201)
+    const id = res.json.id as string
+
+    const owner = await s.token('owner@example.com')
+    const ownerUpper = await s.token('OWNER@EXAMPLE.COM')
+    const groupOnly = await s.token('someone@example.com', { admin: true })
+    const unverified = await s.token('owner@example.com', { emailVerified: false })
+
+    for (const [token, admin] of [
+      [owner, true],
+      [ownerUpper, true],
+      [groupOnly, false],
+      [unverified, false],
+      [creator, false],
+    ] as const) {
+      expect(meResponse.parse((await s.request('GET', '/api/me', { token })).json).isAdmin).toBe(admin)
+      expect((await s.request('GET', '/api/admin/queue', { token })).status).toBe(admin ? 200 : 403)
+    }
+    expect((await s.request('GET', '/api/admin/queue')).status).toBe(401)
+
+    // Every admin route, for each kind of caller that isn't the owner.
+    const routes: Array<[string, string, unknown?]> = [
+      ['GET', '/api/admin/queue'],
+      ['POST', `/api/admin/prompts/${id}/approve`],
+      ['POST', `/api/admin/prompts/${id}/reject`, {}],
+      ['POST', `/api/admin/prompts/${id}/remove`, { reason: 'nope nope' }],
+      ['GET', '/api/admin/reports'],
+      ['POST', '/api/admin/reports/1/resolve', { action: 'dismiss' }],
+      ['POST', '/api/admin/users/maker/ban', {}],
+      ['POST', '/api/admin/users/maker/unban'],
+    ]
+    for (const [method, path, body] of routes) {
+      for (const token of [groupOnly, unverified, creator]) {
+        expect((await s.request(method, path, { token, body })).status, `${method} ${path}`).toBe(403)
+      }
+      expect((await s.request(method, path, { body })).status, `${method} ${path} signed out`).toBe(401)
+    }
+    const { rows } = await s.db.query<{ status: string }>('SELECT status FROM prompts WHERE id = $1', [id])
+    expect(rows[0]!.status).toBe('pending')
+    expect((await s.db.query('SELECT 1 FROM admin_log')).rowCount).toBe(0)
+
+    // The owner reviews it.
+    const queue = queueResponse.parse((await s.request('GET', '/api/admin/queue', { token: ownerUpper })).json)
+    expect(queue.items.map((i) => i.submission.id)).toEqual([id])
+    expect((await s.request('POST', `/api/admin/prompts/${id}/approve`, { token: owner })).status).toBe(200)
+    const log = await s.db.query<{ action: string; actor_sub: string }>('SELECT action, actor_sub FROM admin_log')
+    expect(log.rows).toEqual([{ action: 'approve', actor_sub: expect.stringMatching(/^dev-/) }])
   })
 })
 

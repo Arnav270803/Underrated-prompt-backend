@@ -166,7 +166,7 @@ export async function approvePrompt(q: Queryable, id: string, now: Date): Promis
   return rows[0] ?? null
 }
 
-export async function rejectPrompt(q: Queryable, id: string, reason: string, now: Date): Promise<boolean> {
+export async function rejectPrompt(q: Queryable, id: string, reason: string | null, now: Date): Promise<boolean> {
   const { rowCount } = await q.query(
     `UPDATE prompts SET status = 'rejected', reject_reason = $2, updated_at = $3
      WHERE id = $1 AND status = 'pending'`,

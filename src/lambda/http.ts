@@ -3,7 +3,7 @@ import { handle } from '@hono/aws-lambda'
 import { loadConfig } from '../config'
 import { createDb } from '../db'
 import { createApp } from '../http/app'
-import { apiGatewayAuth } from '../http/auth'
+import { adminRule, apiGatewayAuth } from '../http/auth'
 import { createLogger } from '../log'
 import { createServices } from '../services'
 import { createStorage } from '../storage'
@@ -11,6 +11,9 @@ import { createStorage } from '../storage'
 export async function createHttpHandler(surface: 'engage' | 'api') {
   const config = loadConfig()
   const log = createLogger(config.LOG_LEVEL, { fn: surface })
+  if (surface === 'api' && config.ADMIN_EMAILS.length === 0) {
+    log.warn('No admin list (ADMIN_EMAILS): every admin route refuses everyone. See "Making someone an admin".')
+  }
   // Connects lazily: the first query opens the one connection this copy keeps.
   const db = await createDb(config, log)
   const storage = await createStorage(config)
@@ -21,7 +24,7 @@ export async function createHttpHandler(surface: 'engage' | 'api') {
     config,
     log,
     socketIp: (c) => (c.env as { requestContext?: { http?: { sourceIp?: string } } })?.requestContext?.http?.sourceIp,
-    authenticate: apiGatewayAuth(config.ADMIN_GROUP),
+    authenticate: apiGatewayAuth(adminRule(config)),
   })
   return handle(app)
 }

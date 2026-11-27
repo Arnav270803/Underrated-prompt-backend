@@ -10,7 +10,7 @@ import { loadConfig } from '../../src/config'
 import { IMAGE_LIMITS } from '../../src/contract/limits'
 import type { PromptRequest } from '../../src/contract/schemas'
 import { createApp } from '../../src/http/app'
-import { devAuth, signDevToken } from '../../src/http/auth'
+import { adminRule, devAuth, signDevToken } from '../../src/http/auth'
 import { silentLogger } from '../../src/log'
 import { createServices, type Deps } from '../../src/services'
 import { LocalStorage } from '../../src/storage/local'
@@ -44,7 +44,7 @@ export async function createTestApp(env: Record<string, string> = {}) {
     log: silentLogger,
     clock,
     socketIp: (c) => c.req.header('x-test-ip') ?? '203.0.113.7',
-    authenticate: devAuth(config.DEV_AUTH_SECRET, config.ADMIN_GROUP),
+    authenticate: devAuth(config.DEV_AUTH_SECRET, adminRule(config)),
   })
 
   async function request(method: string, path: string, options: RequestOptions = {}) {
@@ -82,11 +82,12 @@ export async function createTestApp(env: Record<string, string> = {}) {
       now = new Date(date)
     },
     request,
-    token(email: string, options: { admin?: boolean; name?: string } = {}) {
+    token(email: string, options: { admin?: boolean; name?: string; emailVerified?: boolean } = {}) {
       return signDevToken(config.DEV_AUTH_SECRET, {
         email,
         name: options.name ?? email.split('@')[0]!,
         groups: options.admin ? [config.ADMIN_GROUP] : [],
+        emailVerified: options.emailVerified,
       })
     },
 

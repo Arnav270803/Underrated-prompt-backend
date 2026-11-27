@@ -6,9 +6,11 @@
  *                                                   and SMOKE_ADMIN_TOKEN: ID tokens copied from the browser)
  *     [--api-url https://<id>.execute-api.us-east-1.amazonaws.com]   also check the raw API refuses direct calls
  *
- * It reads the public files, registers a browser, likes and copies, then signs in, creates a profile,
- * uploads an image, submits a prompt, approves it, waits for the publisher, checks it's live everywhere,
- * likes it, checks the counter, and finally removes it again.
+ * It reads the public files, registers a browser, likes and copies, checks the admin API refuses anonymous
+ * callers, then signs in, creates a profile, uploads an image, submits a prompt, checks it stays off every
+ * public file and that the creator can't use the admin API, approves it, waits for the publisher, checks it's
+ * live everywhere, likes it, checks the counter, and finally removes it again. A second prompt is rejected
+ * without a reason and deleted by its creator.
  */
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -114,6 +116,15 @@ if (first) {
   check((await call('DELETE', `/api/prompts/${first.id}/like`)).json?.liked === false, 'unlike')
   check((await call('POST', `/api/prompts/${first.id}/copy`)).status === 200, 'copy')
 }
+// The admin API needs a signed-in admin: anonymous callers get 401 (from API Gateway in AWS).
+for (const [method, path] of [
+  ['GET', '/api/admin/queue'],
+  ['POST', '/api/admin/prompts/ZZZZZZZZZZ/approve'],
+  ['GET', '/api/admin/reports'],
+] as const) {
+  const res = await call(method, path)
+  check(res.status === 401, `${method} ${path} refused when signed out`, res.status)
+}
 
 /* ---------------------------------------------------------------- creator and admin */
 const creator = await token('creator')
@@ -159,6 +170,16 @@ if (!creator || !admin) {
   check(submitted.status === 201 && submitted.json?.status === 'pending', 'prompt submitted', submitted.json)
   const id = submitted.json?.id as string
 
+  // Waiting for review: on no public file, even after a publisher run.
+  if (local) await call('POST', '/dev/publish')
+  check(!(await file(`data/p/${id}.json`)), 'waiting prompt has no public page')
+  const listed = async (path: string) => Boolean((await file(path))?.items?.some((c: { id: string }) => c.id === id))
+  check(!(await listed('data/feed/new/all/1.json')), 'waiting prompt is not in the New feed')
+  check(!(await listed('data/feed/trending/all/1.json')), 'waiting prompt is not on the home feed')
+  check(!(await listed('data/search/index.json')), 'waiting prompt is not in search')
+  const asCreator = await call('GET', '/api/admin/queue', { token: creator })
+  check(asCreator.status === 403, 'the admin API refuses a creator who is not an admin', asCreator.status)
+
   const queue = await call('GET', '/api/admin/queue', { token: admin })
   check(
     queue.json?.items?.some((i: { submission: { id: string } }) => i.submission.id === id),
@@ -192,6 +213,31 @@ if (!creator || !admin) {
   check(removed.status === 200, 'removed again')
   const gone = await waitFor('page deleted', async () => !(await file(`data/p/${id}.json`)), local ? 30 : 180)
   check(Boolean(gone), 'prompt page deleted')
+
+  // Rejected without a reason (it's optional): the creator sees it, the public never does; then they delete it.
+  const second = await call('POST', '/api/prompts', {
+    token: creator,
+    body: {
+      title: `Smoke test rejection ${new Date().toISOString()}`,
+      body: `Smoke test ${randomUUID()}: list five surprising facts about {{topic}}, one sentence each.`,
+      type: 'learning',
+      whatItDoes: 'Checks that a rejected prompt stays private.',
+      tools: ['Claude'],
+    },
+  })
+  check(second.status === 201, 'second prompt submitted', second.json)
+  const secondId = second.json?.id as string
+  check((await call('POST', `/api/admin/prompts/${secondId}/reject`, { token: admin })).status === 200, 'rejected')
+  const mine = await call('GET', '/api/me/prompts', { token: creator })
+  const rejected = mine.json?.items?.find((s: { id: string }) => s.id === secondId)
+  check(
+    rejected?.status === 'rejected' && rejected?.rejectReason === null,
+    'creator sees it was not approved',
+    rejected,
+  )
+  if (local) await call('POST', '/dev/publish')
+  check(!(await file(`data/p/${secondId}.json`)), 'rejected prompt has no public page')
+  check((await call('DELETE', `/api/prompts/${secondId}`, { token: creator })).status === 200, 'creator deleted it')
 }
 
 console.log(

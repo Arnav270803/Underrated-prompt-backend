@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { invalidAdminEmails, parseAdminEmails } from './core/admins'
 
 const bool = z
   .enum(['true', 'false', '1', '0'])
@@ -37,6 +38,16 @@ const schema = z.object({
   /** apigw: trust the identity API Gateway verified. dev: accept tokens signed with DEV_AUTH_SECRET. */
   AUTH_MODE: z.enum(['apigw', 'dev']).default('dev'),
   DEV_AUTH_SECRET: z.string().default('dev-only-secret-not-for-production'),
+  /**
+   * Who may use the admin routes: comma-separated emails, compared case-insensitively (src/http/auth.ts).
+   * Always set in AWS (from SSM, by the deploy). Empty in AWS: nobody. Empty locally: the dev sign-in's
+   * "admin" box (the ADMIN_GROUP in the dev token) decides.
+   */
+  ADMIN_EMAILS: z
+    .string()
+    .default('')
+    .refine((value) => invalidAdminEmails(value).length === 0, 'must be a comma-separated list of email addresses')
+    .transform(parseAdminEmails),
   ADMIN_GROUP: z.string().default('admin'),
 
   /** CloudFront sends this header; requests without it are refused (so the firewall can't be skipped). */

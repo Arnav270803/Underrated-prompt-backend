@@ -90,18 +90,19 @@ export function createModerationService({ db, storage, clock }: Deps) {
       return { ok: true }
     },
 
-    async reject(identity: Identity, id: string, reason: string): Promise<{ ok: true }> {
+    /** The reason is optional; without one the creator just sees "Not approved". It never goes public. */
+    async reject(identity: Identity, id: string, reason = ''): Promise<{ ok: true }> {
       requireAdmin(identity)
       const now = clock()
+      const note = reason.trim() || null
       await db.tx(async (q) => {
-        if (!(await rejectPrompt(q, id, reason, now)))
-          throw fail.conflict('That prompt is no longer waiting for review.')
+        if (!(await rejectPrompt(q, id, note, now))) throw fail.conflict('That prompt is no longer waiting for review.')
         await logAdminAction(q, {
           actorSub: identity.sub,
           action: 'reject',
           targetType: 'prompt',
           targetId: id,
-          detail: { reason },
+          detail: note ? { reason: note } : {},
           now,
         })
       })

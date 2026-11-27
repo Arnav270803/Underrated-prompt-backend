@@ -243,6 +243,23 @@ describe('AWS setup', () => {
     expect(budget.DependsOn).toContain(policyId)
   })
 
+  it('gives the admin list to the signed-in API only, and refuses a list that is not email addresses', () => {
+    const listed = synth({ adminEmails: 'Owner@Gmail.com' })
+    listed.app.hasResourceProperties('AWS::Lambda::Function', {
+      Description: 'Signed-in actions: profile, uploads, prompts, admin',
+      Environment: { Variables: Match.objectLike({ ADMIN_EMAILS: 'owner@gmail.com' }) },
+    })
+    const resources = listed.app.toJSON().Resources as Resources
+    const withList = Object.keys(resources).filter(
+      (id) =>
+        resources[id]!.Type === 'AWS::Lambda::Function' &&
+        JSON.stringify(resources[id]!.Properties?.Environment ?? {}).includes('ADMIN_EMAILS'),
+    )
+    expect(withList).toHaveLength(1)
+    expect(withList[0]).toMatch(/^ApiFunction/)
+    expect(() => synth({ adminEmails: 'owner@gmail.com,not-an-email' })).toThrow(/not-an-email/)
+  }, 60_000)
+
   it('leaves the firewall off unless asked (testing before launch)', () => {
     const app = new App({ context: { stage: 'test' } })
     expect(readSettings(app).waf).toBe(false)

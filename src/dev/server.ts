@@ -19,7 +19,7 @@ import { loadConfig } from '../config'
 import { createDb } from '../db'
 import { migrate } from '../db/migrate'
 import { createApp } from '../http/app'
-import { devAuth, signDevToken } from '../http/auth'
+import { adminRule, devAuth, signDevToken } from '../http/auth'
 import { parse } from '../http/validate'
 import { createLogger } from '../log'
 import { type PublisherResult, type PublisherTask, runPublisher } from '../publisher/run'
@@ -54,7 +54,7 @@ const app = createApp({
   log,
   clock,
   socketIp: (c) => getConnInfo(c).remote.address,
-  authenticate: devAuth(config.DEV_AUTH_SECRET, config.ADMIN_GROUP),
+  authenticate: devAuth(config.DEV_AUTH_SECRET, adminRule(config)),
 })
 
 /* ---------------------------------------------------------------- dev-only routes */
@@ -67,7 +67,10 @@ const signInRequest = z.object({
   admin: z.boolean().default(false),
 })
 
-/** Stands in for Google sign-in: any email, optionally as an admin. Never exists in AWS. */
+/**
+ * Stands in for Google sign-in: any email, optionally as an admin. Never exists in AWS. (With ADMIN_EMAILS
+ * set locally, the box does nothing: only listed emails are admins, as in AWS.)
+ */
 app.post('/dev-auth/sign-in', async (c) => {
   const input = parse(signInRequest, await c.req.json().catch(() => ({})))
   const name = input.name || input.email.split('@')[0]!

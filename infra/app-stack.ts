@@ -195,6 +195,8 @@ export class AppStack extends Stack {
       deletionProtection: true,
       removalPolicy: RemovalPolicy.RETAIN,
     })
+    // Mirrors the admin list for the AWS console (kept in step by `npm run deploy -- admin`). The API decides by
+    // the list itself (ADMIN_EMAILS below), so membership alone grants nothing.
     new cognito.CfnUserPoolGroup(this, 'AdminGroup', {
       userPoolId: userPool.userPoolId,
       groupName: ADMIN_GROUP,
@@ -280,7 +282,8 @@ export class AppStack extends Stack {
       ...inVpc,
       timeout: Duration.seconds(15),
       reserved: cap(CAPS.api),
-      environment: { ...shared, ORIGIN_VERIFY_SECRET: originSecret },
+      // The admin list: the only accounts the admin routes accept (src/http/auth.ts).
+      environment: { ...shared, ORIGIN_VERIFY_SECRET: originSecret, ADMIN_EMAILS: settings.adminEmails.join(',') },
     })
     const publisherFn = nodeFunction(this, 'Publisher', {
       name: 'publisher',
