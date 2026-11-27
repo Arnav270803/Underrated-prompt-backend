@@ -77,6 +77,8 @@ async function deployFrontend() {
     `VITE_COGNITO_CLIENT_ID=${outputs.UserPoolClientId}`,
     `VITE_COGNITO_DOMAIN=${outputs.AuthDomain}`,
     `VITE_UPLOADS_ORIGIN=https://${outputs.UploadsBucketName}.s3.amazonaws.com https://${outputs.UploadsBucketName}.s3.${region}.amazonaws.com`,
+    // Link previews need absolute URLs (og:image, og:url).
+    `VITE_SITE_URL=${outputs.SiteUrl}`,
   ]
   writeFileSync(join(frontend, '.env.production.local'), `${env.join('\n')}\n`)
   console.log('Building the frontend for AWS...')
@@ -111,15 +113,10 @@ async function deployFrontend() {
     const cache = file === 'index.html' ? 'no-cache' : 'public, max-age=3600'
     run('aws', ['s3', 'cp', join(dist, file), `s3://${bucket}/${file}`, '--cache-control', cache, '--region', region])
   }
-  aws([
-    'cloudfront',
-    'create-invalidation',
-    '--distribution-id',
-    outputs.DistributionId!,
-    '--paths',
-    '/index.html',
-    '/',
-  ])
+  // The CDN keeps files other than index.html for up to an hour: refresh the ones at the root (icons, the
+  // link-preview image) so a new look shows at once. About ten paths; the first 1,000 a month are free.
+  const rootFiles = files.filter((file) => !file.includes('/')).map((file) => `/${file}`)
+  aws(['cloudfront', 'create-invalidation', '--distribution-id', outputs.DistributionId!, '--paths', '/', ...rootFiles])
   console.log(`\nFrontend live at ${outputs.SiteUrl}`)
 }
 

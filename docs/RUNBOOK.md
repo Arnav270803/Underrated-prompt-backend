@@ -101,7 +101,7 @@ Then delete what was kept and isn't needed (for a database that was never create
 
 The same deploy command again (add `--yes` to skip the question). Each run deploys the data stack (usually no changes), applies new migrations, then the app stack. Migrations must add before they remove, so old and new code both work during the deploy.
 
-Frontend only: `npm run deploy -- frontend`. It syncs `assets/` (hashed files, cached a year), uploads `index.html` with `no-cache`, and never touches `data/`, `img/` or `og/`, which belong to the publisher.
+Frontend only: `npm run deploy -- frontend`. It builds with the site's address (for the link-preview tags), syncs `assets/` (hashed files, cached a year), uploads `index.html` with `no-cache` and the other files (icons, link-preview image) cached an hour, refreshes the CDN's copy of `index.html` and the root files, and never touches `data/`, `img/` or `og/`, which belong to the publisher.
 
 ---
 
