@@ -1,6 +1,6 @@
 # Underrated Prompts: backend
 
-The API, the database and the publisher behind [Underrated Prompts](docs/ARCHITECTURE.md): a site where anyone shares creative AI prompts, every submission is reviewed before it goes live, and prompts are ranked by likes, copies and views.
+The API, the database and the publisher behind [Underrated Prompts](docs/ARCHITECTURE.md): a site where anyone shares creative AI prompts, every submission is reviewed before it goes live, and prompts are ranked by how often they're seen, used, liked and copied.
 
 **Static-first:** reading the site never touches a server. A publisher runs every minute and turns the database into small JSON files that CloudFront serves. Only writes (heartbeats, likes, copies, reports, and the signed-in actions) reach Lambda and PostgreSQL.
 

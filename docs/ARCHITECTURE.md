@@ -1,10 +1,10 @@
 # Underrated Prompt — Architecture
 
-**Status:** v1 deployed to AWS (pre-launch) · **Last updated:** 2026-11-28
+**Status:** v1 deployed to AWS (pre-launch) · **Last updated:** 2026-11-29
 
 This document started as the proposal in the project folder and now lives in the backend repo. §0 lists what changed while building it; [BACKEND_PLAN.md](../BACKEND_PLAN.md) has the build plan and [RUNBOOK.md](RUNBOOK.md) the operating steps.
 
-Underrated Prompt is a website where anyone can share a creative AI prompt. Every submission is reviewed by the site owner before it goes live. Published prompts collect likes, copies and views, and the best ones rise to the top.
+Underrated Prompt is a website where anyone can share a creative AI prompt. Every submission is reviewed by the site owner before it goes live. Published prompts collect impressions, uses, likes and copies, and the best ones rise to the top.
 
 Three constraints drive every decision in this document:
 
@@ -17,7 +17,7 @@ Three constraints drive every decision in this document:
 ## TL;DR
 
 - **Static-first: publish, don't query.** Reading a page never touches a server or the database. A background Lambda turns the database into small JSON files (feeds, prompt pages) and puts them on the CDN. 30,000 visitors means 30,000 CDN cache hits, not 30,000 database queries.
-- **Only writes reach compute.** Anonymous ones (the heartbeat behind the **Visitors** and **Live** counters, likes, copies, reports) go to one capped Lambda, `engage`; signed-in ones (profile, image uploads, submitting, reviewing) to another, `api`. A like is one small insert into a tally table; the publisher adds tallies up once a minute, so nothing waits on a busy row ([§4.3](#43-liking)).
+- **Only writes reach compute.** Anonymous ones (the heartbeat behind the **Visitors** and **Live** counters, which also carries impressions and uses; likes, copies, reports) go to one capped Lambda, `engage`; signed-in ones (profile, image uploads, submitting, reviewing) to another, `api`. A like is one small insert into a tally table; the publisher adds tallies up once a minute, so nothing waits on a busy row ([§4.3](#43-liking)).
 - **Frontend:** Vite + React + TypeScript + Tailwind CSS v4 + Motion, built to static files.
 - **Hosting:** one CloudFront distribution on the **flat-rate Free plan** ($0/month, never any overage charges, WAF and DDoS protection included) serves the app, the data files and the API from one domain. Not Vercel or Amplify; see [§16](#16-alternatives-considered).
 - **Database:** Amazon RDS for PostgreSQL (`db.t4g.micro`) in private subnets. The Lambdas reach it from inside a VPC with no NAT gateway, which on its own would cost more than the database.
@@ -35,11 +35,12 @@ Three constraints drive every decision in this document:
 | Likes | signed-in only | anonymous, one per browser, with layered limits: per browser, and per IP through a daily-rotating HMAC of the address (never the address itself); over a per-IP limit a like is saved but not counted | "no login until you share" |
 | Comments | in v1 | later | agreed during the feature discussion |
 | Images | none in v1 | up to 3 per prompt: the browser makes a full-size and a card-size WebP and uploads both straight to a private bucket; approval copies them to the public one | reference images matter for image prompts |
-| Counting | counter updated inside each like | tally rows, added up once a minute in one statement (at most 250,000 per run) | nothing waits on a busy row |
+| Counting | counter updated inside each like | tally rows (a like or a copy each) and tally batches (up to 50 impressions or uses each), added up once a minute in one statement | nothing waits on a busy row |
+| Views | a view per opened prompt page | **Impressions** (its card was really seen) and **used** (opened, copied, or opened in an AI tool), each once per browser per prompt per day; a view became a use ([§4.7](#47-impressions-and-used)) | the owner's brief (2026-11-29) |
 | Counters on the site | inside feed and prompt files | one stats file (`data/stats/prompts.json`), so content files change only when content or ranking does | far fewer S3 writes |
 | Anonymous Lambda | `presence`, heartbeats only | `engage`: heartbeats, likes, copies, reports | one capped pool for all anonymous traffic |
 | Heartbeat pace | fixed 60 s | set by the server: 60 s, plus 60 s per 1,000 people online, up to 5 min | heartbeat traffic stays flat as the audience grows |
-| Rankings | Trending, Top week/month/all, New | Popular (the default: views + 3 × likes + 6 × copies), Trending (7-day decayed likes + 2 × copies, with a boost for new prompts), Underrated (likes and copies per view, less-seen prompts first), Most copied, Top, New; the Trending page has day/week/month/all windows. Every sort lists every live prompt (All: all of them; a type: all of that type), on as many pages as it takes | the site's name; the owner's rule (2026-11-28): All shows every approved prompt, most popular first |
+| Rankings | Trending, Top week/month/all, New | Popular (the default: impressions + 50 × used + 150 × likes), Trending (impressions + 50 × used, 7 days, decayed), Underrated (likes and copies per person who saw it, less-seen prompts first), Most copied, Top, New; the Trending page has day/week/month/all windows. Every sort lists every live prompt (All: all of them; a type: all of that type), on as many pages as it takes | the site's name; the owner's rule (2026-11-28): All shows every approved prompt, most popular first |
 | Database code | Drizzle ORM | plain parameterized SQL in `src/db/sql/*` | the hot statements are hand-written anyway |
 | Local database | PostgreSQL in Docker | PGlite (PostgreSQL in WebAssembly, nothing to install); Docker PostgreSQL for the full test run | 7 GB of RAM on the dev machine |
 | Lint and format | ESLint + Prettier | Biome | one fast tool |
@@ -224,7 +225,7 @@ sequenceDiagram
 - Only browsers that have sent a heartbeat can like (`unknown_visitor` otherwise), so made-up IDs can't like.
 - Limits per browser (30 a minute, 300 a day) refuse; limits per IP (5 counted likes per prompt a day, 200 a day in total) save the like but don't count it. The IP is never stored: limits use an HMAC of it whose key changes daily.
 - The counters are re-derived from the `likes` table once a day, in the same snapshot as the counting, so they can't drift.
-- Copies and views count once per browser per prompt per day (`seen_today`).
+- Copies count once per browser per prompt per day (`seen_today`). A copy is also a use ([§4.7](#47-impressions-and-used)).
 
 ### 4.4 Submitting and reviewing
 
@@ -259,13 +260,13 @@ The header shows two numbers: **Visitors** (unique visitors since launch) and **
 1. On the first visit, the browser creates a random anonymous ID (`crypto.randomUUID()`, or the same from `crypto.getRandomValues` on browsers without it) and keeps it in `localStorage`. It isn't linked to the account, and no IP address or cookie is stored with it.
 2. Once a tab has been visible for about 3 seconds, the app sends `POST /api/presence` with that ID, then again after the number of seconds the reply asks for (60, growing by a minute per 1,000 people online, up to 5 minutes), while a tab stays visible. Background tabs, prerendered pages and instant bounces send nothing.
 3. **One heartbeat per browser per interval.** The time of the last heartbeat, the pace and the counters it returned are shared by all of the browser's tabs through `localStorage`, so reloading, opening more tabs or clicking around sends nothing until the interval is up, and then only one tab sends it (a Web Lock where the browser has them; the server ignores a rare second one). Other tabs show the counters from that reply.
-4. Prompts viewed since the last heartbeat ride along, so views cost no extra requests. They wait in `localStorage`, so a reload or a closed tab doesn't lose them; leaving the site sends them (a `keepalive` request) unless a heartbeat went out less than 20 seconds before, in which case the next heartbeat, in any tab or on the next visit, carries them.
-5. The first time the server sees an ID, it inserts it into `visitors` and adds a tally row. Every heartbeat also sets that ID's `last_seen` in `presence`. Heartbeats less than 20 seconds apart write nothing (the views they carry still count).
+4. What the browser saw and used since the last heartbeat rides along, so impressions and uses cost no requests of their own while someone is on the site ([§4.7](#47-impressions-and-used)).
+5. The first time the server sees an ID, it inserts it into `visitors` and adds a tally row. Every heartbeat also sets that ID's `last_seen` in `presence`. Heartbeats less than 20 seconds apart leave it alone (what they carry still counts).
 
 - **Visitors** = browsers counted so far: the publisher adds the tally rows to `site_stats` every minute, and once a day re-derives the total from the `visitors` table (in the same snapshot as the counting, like the like counters), so the number on the site can't drift from the rows behind it.
 - **Live** = IDs with a heartbeat within twice the current interval plus 30 seconds. The app never shows less than 1, because you're there.
 
-**What a visitor writes.** A new browser: its `visitors` row, one tally row and two rate-limit counters, once, ever. After that: its `presence` row, at most once per heartbeat interval, plus any new views. A reload, another tab or a click writes nothing and, normally, sends nothing.
+**What a visitor writes.** A new browser: its `visitors` row, one tally row and two rate-limit counters, once, ever. After that: its `presence` row, at most once per heartbeat interval, plus what it saw and used (§4.7). A reload, another tab or a click writes nothing and, normally, sends nothing.
 
 **Example: 40,000 visitors.** Each browser counts once, the first time it shows up. Refreshing, opening more pages or tabs, and coming back next week all reuse the same ID, so they don't add to the count. Because the ID is the table's primary key, a retried request can't count twice, and thousands of people arriving in the same second can't lose a count: each arrival is its own insert, not a read-then-write of one shared number. 40,000 different browsers show 40,000.
 
@@ -274,18 +275,51 @@ The limit is that it counts browsers, not people. One person on a phone and a la
 **Keeping it cheap and spike-proof**
 
 - Anonymous requests have their own `engage` Lambda capped at 10 copies (at most 10 database connections), plus route throttling. In an extreme spike some heartbeats are dropped and the counters lag; browsing and signed-in actions are unaffected.
-- About 2–3 requests per typical visit. 30k visitors a month add roughly 75k requests.
+- About 2–3 requests per typical visit (a heartbeat or two, and a beacon on the way out). 30k visitors a month add roughly 75k requests.
 - Every minute the publisher adds up the visitor tallies, counts recent `presence` rows, saves both in the one-row `site_stats` table and writes `data/stats/site.json`, so both numbers refresh about once a minute. The page shows that file from the CDN immediately, and each heartbeat response carries the latest numbers, so there's no extra polling.
 - `presence` is an UNLOGGED table: it holds throwaway data, so it skips PostgreSQL's write-ahead log. The publisher deletes rows older than 10 minutes.
 
 **Bots and abuse**
 
 - Only browsers that run the app's JavaScript send heartbeats, so most crawlers and link-preview bots never count. The server also ignores known bot user agents (without catching people in in-app browsers: Telegram's link-preview bot is matched by "bot", not "telegram"), and the app skips automated browsers (`navigator.webdriver`).
-- The project's own smoke test says so in its user agent (`underrated-smoke`). The server registers its browser, so the like and copy routes can be tried, but never counts it as a visitor, as live, or in a prompt's views and copies. Running the smoke test against the live site leaves the counters alone.
+- The project's own smoke test says so in its user agent (`underrated-smoke`). The server registers its browser, so the like and copy routes can be tried, but never counts it as a visitor, as live, or in a prompt's impressions, uses and copies. Running the smoke test against the live site leaves the counters alone.
 - A script could invent IDs to inflate the count. WAF limits plus a cap on new counted IDs per IP address (60 an hour, 300 a day, keyed by an HMAC of the IP whose key changes daily) keep that bounded. Over the cap, the browser still works but isn't counted. It's a vanity number, so approximate is acceptable.
 - The path is deliberately neutral: ad blockers block URLs containing words like `track` or `analytics`.
 
 **Privacy:** the privacy policy must mention the anonymous ID. In the EU, storing even an anonymous ID on a device can require consent; if EU traffic matters, ask first and count only after consent.
+
+### 4.7 Impressions and used
+
+Two numbers for every published prompt, each counted **once per browser per prompt per UTC day**:
+
+| | Counts when | Shown as |
+|---|---|---|
+| **Impression** | its card was at least half on screen for a second without a break, in a visible tab (the part under the top bar and the phone's tab bar doesn't count) | "Impressions", an eye |
+| **Used** | its page was opened, it was copied, or it was opened in an AI tool. All of them on one day are one use | "People used", a person with a check mark |
+
+They replaced **views** on 2026-11-29. A view was "its page was opened", which is one of the ways to use a prompt, so views became uses: migration 0004 set `used` to the larger of views and copies (the least it can have been), and impressions started at 0. The old `views` columns stay in the database, unread. Likes, copies and saves work as before.
+
+**In the browser** (frontend `src/lib/impressions.ts`, `dwell.ts`, `event-log.ts`, `metrics.ts`)
+
+1. One `IntersectionObserver` watches every card on the page; a card that stays half visible for a second is seen. Only what is on screen has a timer. A hidden tab pauses them.
+2. What was seen and used goes into one `localStorage` entry (`up:events`), shared by all tabs: today's counted IDs and the ones still to send, 10 characters each (a few KB on a busy day; a new day starts it over). It keeps repeats from being sent at all.
+3. The heartbeat (§4.6) carries them, at most 50 at a time. With 50 waiting it goes out early, at least 5 seconds after the last one. A page that is hidden or closes sends what is left with `navigator.sendBeacon` (a `keepalive` request where there are no beacons). A beacon can't carry headers, so the visitor ID is in its body; it doesn't make the browser live. Before a browser's first heartbeat nothing is sent: a bounce isn't a visit, and its events wait for the next one.
+4. Automated browsers (`navigator.webdriver`) and prerendered pages record nothing.
+
+**On the server** (`recordEvents` in `src/db/sql/engagement.ts`, one statement however big the batch)
+
+1. The request is validated: well-formed IDs, at most 50 together. Only published prompts count, and only from browsers that count as visitors (so made-up IDs can't inflate anything). Bots and the smoke test are left out, as for visitors.
+2. `counted_today` has **one row per browser per day** with two compact sets: 32-bit hashes of the prompts it was already counted for (4 bytes each), seen and used. The row is updated and locked in one go and the statement learns which IDs were new, so retries, two tabs and a heartbeat crossing a beacon can't count twice. A batch with nothing new writes nothing. The table is unlogged and the daily job empties it. At most 2,000 items count per browser per day.
+3. What is new becomes **one waiting row per kind** in `tally_batches` (the IDs in an array). The publisher adds the batches up together with the like and copy tallies, once a minute, and deletes them. No row per event is kept anywhere.
+4. A copy (`POST /api/prompts/:id/copy`) counts as a use in the same transaction, through the same set.
+
+**Stored:** `impressions` and `used` on `prompt_stats` (all time), `prompt_stats_daily` (kept) and `prompt_stats_hourly` (2 days; only the last 24 hours are read). Per prompt, hour and day, never per event.
+
+30,000 visitors in a day, each seeing 40 cards and using 3 prompts (measured on PGlite): 30,000 rows of 260 bytes in `counted_today`, about 20 MB on disk with the room updates leave behind, gone the next day. A row per event, as views had, would be 1.3 million rows and 180 MB. The batches waiting in between are deleted every minute.
+
+**On the site:** the prompt page always shows both. Cards are clean until someone presses **Show stats** (in the filter row, and above every other grid); then every card everywhere shows them, remembered in this browser (`up:show-stats`). Trending and Popular are ranked by them ([§5](#ranking)).
+
+**Skills** aren't in the data model yet (the Skills page says "coming next"). Everything here goes by item ID, whatever the item is: published as rows of `prompts` (another type, or a kind column), skills are counted, published and ranked with no change, and a skill's card only needs `useImpression(id)`, `recordUsed(id)` and `CardStats`.
 
 ---
 
@@ -295,10 +329,10 @@ The publisher is the Lambda that turns database state into static files (`src/pu
 
 | When | What it does |
 |---|---|
-| every run | add up waiting tallies (at most 250,000) into the counters and the hourly/daily tables; refresh Live and the heartbeat pace; apply outbox events (approvals: copy images out, then mark the prompt live; removals: delete its files and images and ask the CDN to forget them; profile edits); write `data/stats/site.json` and `data/stats/prompts.json` if they changed |
+| every run | add up what is waiting (at most 250,000 tallies and 20,000 batches of impressions and uses) into the counters and the hourly/daily tables; refresh Live and the heartbeat pace; apply outbox events (approvals: copy images out, then mark the prompt live; removals: delete its files and images and ask the CDN to forget them; profile edits); write `data/stats/site.json` and `data/stats/prompts.json` if they changed |
 | every 5 minutes, and right after any content change | every feed (6 sorts × 11 type filters, every page) and the 4 Trending windows |
 | hourly | "More like this" for a 24th of all prompts (so all of them daily), the sitemap, clean-up (expired rate counters, old hourly stats, upload slots never used) |
-| daily | re-derive like counters from the `likes` table and the Visitors total from the `visitors` table, clear yesterday's view marks, the "prompts waiting" note |
+| daily | re-derive like counters from the `likes` table and the Visitors total from the `visitors` table, clear yesterday's "already counted" marks (`counted_today`, `seen_today`), the "prompts waiting" note |
 | weekly | rewrite every prompt page in batches of 200 per run, then delete any public file that no longer matches the database |
 
 Rules it follows:
@@ -316,7 +350,7 @@ Rules it follows:
 | `data/feed/<sort>/<type>/<page>.json` | 20 cards per page, as many pages as it takes, for popular, trending, underrated, copied, top, new × all and each type. Every live prompt is on each list it belongs to: `all` has every one of them, whatever its type |
 | `data/trending/<window>.json` | the top 15 for day, week, month, all time |
 | `data/p/<id>.json` | the full prompt and its "More like this" cards |
-| `data/stats/prompts.json` | `[likes, copies, views]` for every live prompt |
+| `data/stats/prompts.json` | `[likes, copies, used, impressions]` for every live prompt (`used` took the place of views) |
 | `data/stats/site.json` | `{ visitors, live }` |
 | `data/u/<handle>.json` | a creator's profile and cards |
 | `data/search/index.json` | every card, for search and Saved |
@@ -328,25 +362,27 @@ Cards carry no counters; the site merges them in from `data/stats/prompts.json`.
 
 ### Ranking
 
-Defined in `src/core/ranking.ts` (pure functions, unit-tested):
+Defined in `src/core/ranking.ts` (pure functions, unit-tested), with the numbers in `src/core/limits.ts` (`RANKING`). Trending and Popular use **points**:
+
+> points = impressions + 50 × used
 
 | List | How it's ranked |
 |---|---|
-| **Popular** (home page, the default for All and every type) | views + 3 × likes + 6 × copies, all time (a like counts as three views, a copy as two likes); a tie goes to the newer prompt |
-| **Trending** | likes + 2 × copies received in the last 7 days, each day worth 80% of the next, plus a boost for new prompts that halves every 12 hours |
-| **Underrated** | prompts with no more views than the median first, best (likes + 2 × copies) per view first; each prompt starts at the site average as if it had 200 views, so one lucky like can't win. The more-seen half follows, by the same rate |
+| **Popular** (home page, the default for All and every type) | all-time points + 150 × likes. A like is worth three uses (as it was worth three views). Copies aren't added: a copy is a use already, and would count twice |
+| **Trending** | Σ over the last 7 days (UTC, today included) of that day's points × 0.8^(days ago) |
+| **Underrated** | prompts seen by no more people than the median first, best (likes + 2 × copies) per person first; each prompt starts at the site average as if 200 people had seen it, so one lucky like can't win. The more-seen half follows, by the same rate. Seen by = impressions, or uses if there are more (links straight to the page, and uses from before impressions were counted) |
 | **Most copied** · **Top** · **New** | copies · likes · publish time |
-| Trending page: day / week / month / all | likes + 2 × copies received inside the window |
+| Trending page | the points received in the last 24 hours (day), the last 7 days (week) and 30 days (month), and all of them (all) |
 
-Every sort keeps every live prompt and only changes the order, and ties always go to the newer prompt, then the ID. Views are counted once per browser per prompt per day (they ride along with the heartbeat, §4.6); likes and copies as in §4.3.
+Every sort keeps every live prompt and only changes the order, and ties always go to the newer prompt, then the ID. Trending's old head start for new prompts is gone: the score is the points alone. (New shows every new prompt, and Underrated puts the less-seen half first.) Impressions and uses are counted as in §4.7; likes and copies as in §4.3.
 
 ## 6. API
 
-Everything lives under `/api` and takes and returns JSON validated with Zod (`src/contract/schemas.ts`). Errors are `{ error: { code, message, fields? } }`. Anonymous routes identify the browser by an `X-Visitor-Id` header; signed-in routes need the Cognito ID token, checked by API Gateway's JWT authorizer before any Lambda runs.
+Everything lives under `/api` and takes and returns JSON validated with Zod (`src/contract/schemas.ts`). Errors are `{ error: { code, message, fields? } }`. Anonymous routes identify the browser by an `X-Visitor-Id` header (a beacon, which can't carry one, by `visitorId` in its JSON body); signed-in routes need the Cognito ID token, checked by API Gateway's JWT authorizer before any Lambda runs.
 
 | Route | Who | Purpose |
 |---|---|---|
-| `POST /api/presence` | anyone | heartbeat: registers the browser, records viewed prompts, returns `{ visitors, live, next }` |
+| `POST /api/presence` | anyone | heartbeat: registers the browser, records what it saw and used (`{ seen, used }`, at most 50 IDs together), returns `{ visitors, live, next }`. From a closing page (`leaving`, with `visitorId` in the body): the same report, replies 204 |
 | `PUT /api/prompts/:id/like` · `DELETE /api/prompts/:id/like` | anyone | like / unlike |
 | `POST /api/prompts/:id/copy` | anyone | count a copy |
 | `POST /api/reports` | anyone | report a prompt |
@@ -408,7 +444,7 @@ The full schema is `migrations/0001_init.sql`. In short:
 | Group | Tables |
 |---|---|
 | Content | `users` (Cognito ID, private email, handle, profile, ban), `prompts` (status, text, type, tools, tags, duplicate hash, `live_at`), `prompt_images` (up to 3 per prompt), `uploads` (signed upload slots) |
-| Engagement | `likes` (one per prompt and browser), `tallies` (waiting to be counted), `seen_today` (UNLOGGED), `prompt_stats`, `prompt_stats_hourly` (8 days), `prompt_stats_daily` |
+| Engagement | `likes` (one per prompt and browser), `tallies` and `tally_batches` (waiting to be counted), `counted_today` (impressions and uses) and `seen_today` (copies), both UNLOGGED and emptied daily, `prompt_stats`, `prompt_stats_hourly` (2 days), `prompt_stats_daily` |
 | Visitors | `visitors`, `presence` (UNLOGGED), `site_stats` (one row), `rate_counters` (UNLOGGED, keys carry their time window) |
 | Moderation | `reports`, `admin_log` |
 | Publishing | `outbox`, `published_files` (content hashes), `prompt_related`, `app_state` (schedule bookmarks, the run lease) |
@@ -418,6 +454,7 @@ Notable indexes: a partial unique index on `prompts.content_hash` for waiting an
 ### Write patterns
 
 - **Like:** one transaction: browser and IP limits, `INSERT INTO likes … ON CONFLICT DO NOTHING`, and if it's new and within the per-IP limits, one tally row. Unlike is the mirror image.
+- **Impressions and uses:** one statement per batch: upsert the browser's row for the day (`INSERT … ON CONFLICT DO UPDATE … RETURNING old.seen, old.used`, PostgreSQL 18), then insert one waiting row per kind with whatever wasn't in it.
 - **Submit:** limits (3 waiting, 5 a day), image checks (the files are real WebP within size limits, owned by this creator, unused), then the prompt and its images in one transaction; the unique index on `content_hash` rejects exact duplicates.
 - **Approve:** `UPDATE … SET status = 'published' … WHERE id = … AND status = 'pending'`, a stats row, an outbox row and a log row in one transaction. Two admins approving at once publish it once.
 - **Rate limits** are rows in `rate_counters` whose key includes the time window (e.g. `lk:m:<visitor>:2026-11-14T13:05`), incremented with one upsert.
@@ -441,8 +478,9 @@ Numbered SQL files in `migrations/`, applied in order by a small runner (`src/db
 - One font file at most (or the system font stack), and an SVG favicon.
 - Example images are WebP made in the browser in two sizes (card and full); grids load the card size. Avatars are generated from the handle, which avoids hotlinking Google profile photos.
 
-**In the browser only: the prompt finder and Your taste** (2026-11-29). Neither sends anything or needs sign-in: no endpoint, no table, no new file.
+**In the browser only: the prompt finder, Your taste and Show stats** (2026-11-29). None sends anything or needs sign-in: no endpoint, no table, no new file.
 
+- **Show stats** (2026-11-29): whether cards show their impressions and people used is a setting of this browser (`up:show-stats`), off by default; the numbers come with the counters file the cards already read.
 - **Finder** (the "Not sure what you need?" chip in the filter row; a sheet on phones): what to make, which tool, how much time. The result is the Prompts grid, filtered: the same feed files in the same order, so every sort still works (`src/lib/finder.ts` in the frontend). One category reads that category's own feed; two (image or video) filter All. It looks through at most 10 pages by itself, then asks. The tools on offer are the ones the published prompts of that kind name (up to 5 feed pages of each). Time is the length and the blanks: 20 characters a second plus 20 seconds a blank; up to 45 s is Quick, up to 2 min Medium, more is Deep. The answers are in the address (`/?make=image&tool=midjourney&time=quick`), next to `type`, `sort` and `q`, so a result can be shared; `/find` is a link that opens the finder. "Surprise me" picks from the first page of the Underrated feed, leaving out what the browser already knows. The open finder is a history entry, so Back closes it.
 - **Your taste** (on Saved) reads nothing from the network. When a prompt is saved, liked, copied, opened or opened in a tool, the browser notes its category, tools and tags (`up:taste`, the latest 300, never sent). A copy or use weighs 6, a save 4, a like 2, an opened page 1 (`src/lib/taste.ts`). The type is Explorer with 4 or more categories and none above 40%, otherwise Maker (copies and uses) or Collector (saves). The share image is drawn on a canvas and never uploaded; its picture comes from the numbers, never from a creator's images.
 
@@ -513,7 +551,8 @@ Check the default managed rules before launch. Submit a test prompt containing S
 | Double likes from double taps, two tabs or retries | Primary key on (user, prompt) + `ON CONFLICT DO NOTHING`; idempotent `PUT`/`DELETE`. |
 | The first API call after a quiet period is slow (Lambda cold start plus a new database connection, ~0.5–1 s) | Optimistic UI hides it for likes; a small bundle on arm64 keeps it short. No paid provisioned concurrency. |
 | Feeds silently stop updating | The outbox keeps the work until a run succeeds; the outbox-age alarm also fires if the publisher stops reporting. |
-| Ranking by total likes buries new prompts forever | Time-decayed Trending on the home page, a New tab, Top by window. The formula is code, so it can be retuned any time. |
+| Ranking by totals buries new prompts forever | Time-decayed Trending, the New sort, and Underrated, which puts the less-seen half first. The formulas are code, so they can be retuned any time. |
+| Scripts inflate impressions or uses (a use is worth 50 points in Trending) | Only browsers that count as visitors, once per prompt per day, at most 2,000 items a day; new visitors are capped per IP (§4.6). |
 | A deploy deletes JS chunks that an open tab still needs (`ChunkLoadError`) | Old hashed assets are never deleted on deploy; the app reloads once on a chunk error. |
 | The snapshot format changes while old and new app versions are both live | A `v` field, additive changes only, and the backend deploys before the frontend. |
 | Shared links show a generic card on X, WhatsApp or Discord because the SPA has no per-page meta tags | An `og/<id>.html` page per prompt, served only to link-preview bots. Search engines get the normal app plus `sitemap.xml`, so it's not cloaking. |
@@ -573,7 +612,7 @@ us-east-1 prices, checked 2026-11-11, with the account on the Paid plan. Charges
 | Service | Idle | 30k visitors in a month | Notes |
 |---|---|---|---|
 | CloudFront (flat-rate Free plan) | $0 | $0 (~0.5M requests including heartbeats, ~10 GB) | allowance 1M requests + 100 GB/month; a first spike up to 3× is tolerated |
-| S3 | $0 | ~$0.10–0.50 | publisher uploads + cache-miss reads; storage offset by the plan's 5 GB credit |
+| S3 | $0 | ~$0.30–1.20 | publisher uploads + cache-miss reads; storage offset by the plan's 5 GB credit. The counters file is rewritten at most once a minute (~$0.20 a month if it changes every minute), and each list whose order changed every 5 minutes. Impressions change orders more often than views did: if this grows, raise `PUBLISHER.rankingEveryMinutes` |
 | Lambda | $0 | $0 (~175k invocations: API, ~75k heartbeats, the per-minute publisher) | always free: 1M requests + 400k GB-seconds a month |
 | API Gateway HTTP API | $0 | ~$0.15 | $1 per million requests |
 | Cognito (Lite) | $0 | $0 | 10k MAU free |

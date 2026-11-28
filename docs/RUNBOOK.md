@@ -71,7 +71,7 @@ Then:
 - **Budget tag (next day):** `npm run deploy -- cost-tag`, so the budget and kill switch start counting this project's costs (see [Kill switch](#kill-switch)).
 - **Frontend:** `npm run deploy -- frontend` (from this folder, with the frontend repo at `../frontend`). It writes the frontend's `.env.production.local` from the stack outputs, builds it and uploads it.
 - **Admin:** `npm run deploy -- admin --email <your gmail>`, then the backend deploy again (see [Making someone an admin](#making-someone-an-admin)). It works before your first sign-in.
-- **Smoke test:** `npm run smoke -- --base <SiteUrl> --api-url https://<ApiId>.execute-api.us-east-1.amazonaws.com`. It also checks that the raw API address refuses direct calls and that visitor IPs come from CloudFront (see [Visitor IP](#visitor-ip)). Its browser says it's the smoke test (`underrated-smoke` in its user agent), so it never adds to the Visitors or Live counters, or to a prompt's views and copies. For the signed-in steps, copy your ID token from the browser (DevTools → Application → Local storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
+- **Smoke test:** `npm run smoke -- --base <SiteUrl> --api-url https://<ApiId>.execute-api.us-east-1.amazonaws.com`. It also checks that the raw API address refuses direct calls and that visitor IPs come from CloudFront (see [Visitor IP](#visitor-ip)). Its browser says it's the smoke test (`underrated-smoke` in its user agent), so it never adds to the Visitors or Live counters, or to a prompt's impressions, uses and copies. For the signed-in steps, copy your ID token from the browser (DevTools → Application → Local storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
 
 The firewall stays **off** until launch: on pay-as-you-go it costs about $7/month, and CloudFront's free allowance (1 TB and 10 million requests a month) covers testing.
 
@@ -192,7 +192,13 @@ AWS CloudShell in VPC mode (see the first deploy) has `psql`. Sign in as the mas
 SELECT status, count(*) FROM prompts GROUP BY status;
 SELECT * FROM admin_log ORDER BY created_at DESC LIMIT 20;
 SELECT kind, count(*) FROM outbox GROUP BY kind;          -- work waiting for the publisher
-SELECT count(*) FROM tallies;                             -- likes/views waiting to be counted
+SELECT count(*) FROM tallies;                             -- likes and copies waiting to be counted
+SELECT kind, count(*) AS batches, sum(cardinality(prompt_ids)) AS events FROM tally_batches GROUP BY kind;
+                                     -- impressions and uses waiting to be counted (both tables empty out every minute)
+SELECT day, count(*) AS browsers, sum(cardinality(seen)) AS impressions, sum(cardinality(used)) AS uses
+  FROM counted_today GROUP BY day;   -- what browsers were counted for today (emptied daily)
+SELECT prompt_id, impressions, used, impressions + 50 * used AS points, likes, copies
+  FROM prompt_stats ORDER BY points DESC LIMIT 20;
 SELECT count(*) FILTER (WHERE counted) AS counted, count(*) AS browsers FROM visitors;
                                      -- the Visitors counter is `counted` (re-derived from this table daily)
 SELECT visitors, live, updated_at FROM site_stats;        -- what the header shows (data/stats/site.json)
