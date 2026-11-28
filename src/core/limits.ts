@@ -15,6 +15,8 @@ export const RATE_LIMITS = {
   copiesPerVisitor: { minute: 60 },
   /** A browser's heartbeats closer together than this are ignored. */
   heartbeatMinSeconds: 20,
+  /** Impressions plus uses counted per browser. A person sees a few hundred cards a day at the very most. */
+  countedPerVisitor: { day: 2000 },
   reportsPerVisitor: { day: 5 },
   uploadsPerUser: { hour: 20, day: 60 },
   submissionsPerUser: { day: 5, pending: 3 },
@@ -48,28 +50,30 @@ export const PUBLISHER = {
   weeklyBatchSize: 200,
   /** The hourly job refreshes 1/24th of the "More like this" lists, so all of them daily. */
   relatedSlices: 24,
-  hourlyStatsKeepDays: 8,
+  /** Only the last 24 hours are read (Trending's "Today"). Impressions fill this table fast, so it stays short. */
+  hourlyStatsKeepDays: 2,
   outboxBatch: 500,
-  /** Tally rows counted per run at most, so a run stays short even after an outage. */
+  /** Tally rows counted per run at most, so a run stays short even after an outage... */
   tallyBatch: 250_000,
+  /** ...and batches of impressions and uses (up to 50 of them each). */
+  tallyBatches: 20_000,
 } as const
 
 export const RANKING = {
-  /** A copy says more than a like. */
-  copyWeight: 2,
-  /**
-   * Popular (the default list): points per view, like and copy, all time. A like counts as three views and a
-   * copy as two likes (copyWeight). Ties go to the newer prompt.
-   */
-  popularity: { view: 1, like: 3, copy: 6 },
+  /** Points (Trending, its page and Popular): an impression is worth 1, a use this many. Ties go to the newer prompt. */
+  usedWeight: 50,
   /** Trending looks at the last 7 days, each day worth 80% of the next. */
   trendingDays: 7,
   trendingDayDecay: 0.8,
-  /** New prompts get a short boost so they can be seen at all; it halves every 12 hours. */
-  freshBoost: 25,
-  freshHalfLifeHours: 12,
-  /** Underrated: new prompts start at the site's average rate, as if they had this many views. */
-  underratedPriorViews: 200,
+  /**
+   * Popular (the default list) adds points per like: one is worth three uses. Copies aren't added: each is a use
+   * already, and would count twice.
+   */
+  popularLikeWeight: 150,
+  /** Underrated, and "More like this": a copy says more than a like. */
+  copyWeight: 2,
+  /** Underrated: new prompts start at the site's average rate, as if this many people had seen them. */
+  underratedPriorSeen: 200,
   defaultRate: 0.05,
   /** Similar-prompt threshold for the review queue (trigram similarity, 0–1). */
   similarityThreshold: 0.12,

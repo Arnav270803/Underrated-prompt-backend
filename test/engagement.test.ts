@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { heartbeatResponse } from '../src/contract/schemas'
 import { TEST_CLIENT_TOKEN } from '../src/core/ip'
-import { DAY, HOUR, MINUTE, SECOND } from '../src/core/time'
+import { DAY, HOUR, MINUTE, SECOND, utcDay } from '../src/core/time'
+import { recordEvents } from '../src/db/sql/engagement'
 import { countTallies, refreshLive } from '../src/db/sql/publishing'
-import { createTestApp, type TestApp } from './helpers/app'
+import { BROWSER_UA, createTestApp, promptInput, type TestApp } from './helpers/app'
 import { usingRealPostgres } from './helpers/db'
 
 let t: TestApp
@@ -24,8 +25,29 @@ async function tallies(kind: string, promptId?: string): Promise<number> {
   return rows[0]!.n
 }
 
+/** Impressions or uses waiting to be counted (of one prompt, or all). */
+async function waiting(kind: 'impression' | 'used', promptId?: string): Promise<number> {
+  const { rows } = await t.db.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM tally_batches b CROSS JOIN LATERAL unnest(b.prompt_ids) AS p(id)
+     WHERE b.kind = $1 AND ($2::text IS NULL OR p.id = $2)`,
+    [kind, promptId ?? null],
+  )
+  return rows[0]!.n
+}
+
 async function clearTallies() {
   await t.db.query('DELETE FROM tallies')
+  await t.db.query('DELETE FROM tally_batches')
+}
+
+/** Rows a browser has in the "already counted today" table, and everything waiting. */
+async function metricRows(visitorId: string) {
+  const { rows } = await t.db.query<{ marks: number; batches: number }>(
+    `SELECT (SELECT count(*) FROM counted_today WHERE visitor_id = $1)::int AS marks,
+            (SELECT count(*) FROM tally_batches)::int AS batches`,
+    [visitorId],
+  )
+  return rows[0]!
 }
 
 async function lastSeen(visitorId: string): Promise<number | null> {
@@ -42,8 +64,10 @@ async function engagementState(visitorId: string) {
        'presence', (SELECT last_seen FROM presence WHERE visitor_id = $1),
        'visitor', (SELECT row_to_json(v) FROM visitors v WHERE id = $1),
        'tallies', (SELECT count(*) FROM tallies),
+       'batches', (SELECT count(*) FROM tally_batches),
        'rate', (SELECT COALESCE(sum(count), 0) FROM rate_counters),
-       'seen', (SELECT count(*) FROM seen_today)
+       'copied', (SELECT count(*) FROM seen_today),
+       'counted', (SELECT json_agg(json_build_array(c.xmin::text, c.seen, c.used)) FROM counted_today c WHERE visitor_id = $1)
      )::text AS v`,
     [visitorId],
   )
@@ -56,7 +80,7 @@ describe('heartbeat', () => {
   it('registers a new browser, counts it once and returns the counters', async () => {
     await clearTallies()
     const id = randomUUID()
-    const first = await t.request('POST', '/api/presence', { visitor: id, body: { viewed: [] } })
+    const first = await t.request('POST', '/api/presence', { visitor: id, body: { seen: [], used: [] } })
     expect(first.status).toBe(200)
     expect(heartbeatResponse.parse(first.json)).toEqual({ visitors: 0, live: 1, next: 60 })
     expect(first.headers.get('cache-control')).toBe('no-store')
@@ -87,36 +111,6 @@ describe('heartbeat', () => {
     expect(rowCount).toBe(0)
   })
 
-  it('counts views once per browser per day, only for published prompts, only from counted browsers', async () => {
-    const published = await t.publish()
-    await clearTallies()
-    const id = await t.visitor()
-    t.advance(25 * SECOND)
-    await t.request('POST', '/api/presence', { visitor: id, body: { viewed: [published, published, 'AAAAAAAAAA'] } })
-    expect(await tallies('view', published)).toBe(1)
-    expect(await tallies('view')).toBe(1)
-
-    t.advance(25 * SECOND)
-    await t.request('POST', '/api/presence', { visitor: id, body: { viewed: [published] } })
-    expect(await tallies('view', published)).toBe(1)
-
-    // A heartbeat sooner than 20 seconds after the last one (a tab closing just after another tab's heartbeat)
-    // leaves presence alone, but the views it carries still count.
-    const other = await t.visitor()
-    const seen = await lastSeen(other)
-    t.advance(5 * SECOND)
-    await t.request('POST', '/api/presence', { visitor: other, body: { viewed: [published] } })
-    expect(await tallies('view', published)).toBe(2)
-    expect(await lastSeen(other)).toBe(seen)
-
-    // Browsers over the per-IP limit aren't counted, and neither are their views.
-    const crowded = '198.51.100.70'
-    for (let i = 0; i < 60; i++) await t.visitor(crowded)
-    const uncounted = randomUUID()
-    await t.request('POST', '/api/presence', { visitor: uncounted, ip: crowded, body: { viewed: [published] } })
-    expect(await tallies('view', published)).toBe(2)
-  })
-
   it('counts a browser once, however often it comes back', async () => {
     await clearTallies()
     const id = randomUUID()
@@ -134,7 +128,7 @@ describe('heartbeat', () => {
     const before = await engagementState(id)
     for (let i = 0; i < 6; i++) {
       t.advance(3 * SECOND)
-      expect((await t.request('POST', '/api/presence', { visitor: id, body: { viewed: [] } })).status).toBe(200)
+      expect((await t.request('POST', '/api/presence', { visitor: id, body: { seen: [] } })).status).toBe(200)
     }
     expect(await engagementState(id)).toBe(before)
     // The next one after the gap keeps the browser live.
@@ -143,16 +137,18 @@ describe('heartbeat', () => {
     expect(await lastSeen(id)).toBe(t.now().getTime())
   })
 
-  it("registers the project's smoke test but never counts it: not a visitor, not live, no views, no copies", async () => {
+  it("registers the project's smoke test but never counts it: no visitor, not live, no impressions, uses or copies", async () => {
     const published = await t.publish()
     await clearTallies()
     const id = randomUUID()
     const headers = { 'user-agent': SMOKE_UA }
-    const beat = await t.request('POST', '/api/presence', { visitor: id, body: { viewed: [published] }, headers })
+    const did = { seen: [published], used: [published] }
+    const beat = await t.request('POST', '/api/presence', { visitor: id, body: did, headers })
     expect(beat.status).toBe(200)
     expect(heartbeatResponse.parse(beat.json).next).toBeGreaterThan(0)
+    const beacon = { ...did, visitorId: id, leaving: true }
+    expect((await t.request('POST', '/api/presence', { body: beacon, headers })).status).toBe(204)
     expect(await tallies('visitor')).toBe(0)
-    expect(await tallies('view')).toBe(0)
     const { rows } = await t.db.query<{ counted: boolean }>('SELECT counted FROM visitors WHERE id = $1', [id])
     expect(rows).toEqual([{ counted: false }])
     expect(await lastSeen(id)).toBeNull()
@@ -165,13 +161,7 @@ describe('heartbeat', () => {
       counted: false,
     })
     expect(await tallies('copy')).toBe(0)
-  })
-
-  it('caps views per heartbeat', async () => {
-    const viewed = Array.from({ length: 21 }, (_, i) => `A${String(i).padStart(9, '0')}`)
-    const res = await t.request('POST', '/api/presence', { visitor: randomUUID(), body: { viewed } })
-    expect(res.status).toBe(400)
-    expect(res.json.error.fields.viewed).toBeTruthy()
+    expect(await metricRows(id)).toEqual({ marks: 0, batches: 0 })
   })
 
   it('stops counting new browsers from one IP after 60 an hour (they can still browse)', async () => {
@@ -189,6 +179,254 @@ describe('heartbeat', () => {
     expect((await t.request('POST', '/api/presence', { visitor: 'not-a-uuid', body: {} })).json.error.code).toBe(
       'bad_request',
     )
+  })
+})
+
+describe('impressions and uses', () => {
+  let a: string
+  let b: string
+  beforeAll(async () => {
+    a = await t.publish()
+    b = await t.publish()
+  })
+
+  const report = (visitor: string, body: unknown, options: { headers?: Record<string, string>; ip?: string } = {}) =>
+    t.request('POST', '/api/presence', { visitor, body, ...options })
+
+  it('counts an impression once per browser per prompt per day, and again the next day', async () => {
+    await clearTallies()
+    const id = await t.visitor()
+    await report(id, { seen: [a, a] })
+    expect(await waiting('impression', a)).toBe(1)
+    // The same card again later that day, along with a new one: only the new one counts.
+    t.advance(HOUR)
+    await report(id, { seen: [b, a] })
+    expect([await waiting('impression', a), await waiting('impression', b)]).toEqual([1, 1])
+
+    t.advance(DAY)
+    await report(id, { seen: [a] })
+    await report(id, { seen: [a] })
+    expect([await waiting('impression', a), await waiting('impression', b)]).toEqual([2, 1])
+    expect(await waiting('used')).toBe(0)
+  })
+
+  it('counts different browsers separately', async () => {
+    await clearTallies()
+    for (let i = 0; i < 3; i++) await report(await t.visitor(), { seen: [a], used: [b] })
+    expect(await waiting('impression', a)).toBe(3)
+    expect(await waiting('used', b)).toBe(3)
+  })
+
+  it('counts a use once per browser per prompt per day, whichever way it was used', async () => {
+    await clearTallies()
+    const opener = await t.visitor()
+    const copy = (visitor: string, id: string) => t.request('POST', `/api/prompts/${id}/copy`, { visitor })
+    // Opened, then copied.
+    await report(opener, { used: [a] })
+    expect((await copy(opener, a)).json).toEqual({ counted: true })
+    // Copied from the card, then opened (twice).
+    expect((await copy(opener, b)).json).toEqual({ counted: true })
+    await report(opener, { used: [b, b] })
+    await report(opener, { used: [b] })
+    expect([await waiting('used', a), await waiting('used', b)]).toEqual([1, 1])
+    expect([await tallies('copy', a), await tallies('copy', b)]).toEqual([1, 1])
+    // Seeing a card is not using it, and the other way round.
+    await report(opener, { seen: [a] })
+    expect([await waiting('used', a), await waiting('impression', a), await waiting('impression', b)]).toEqual([
+      1, 1, 0,
+    ])
+
+    // The next day each counts once more, again whichever way.
+    t.advance(DAY)
+    await copy(opener, a)
+    await report(opener, { used: [a] })
+    expect(await waiting('used', a)).toBe(2)
+  })
+
+  it('counts published prompts only', async () => {
+    const pending = await t.request('POST', '/api/prompts', {
+      token: await t.creator('waiting.maker'),
+      body: promptInput(),
+    })
+    expect(pending.json.status).toBe('pending')
+    await clearTallies()
+    const id = await t.visitor()
+    await report(id, { seen: [pending.json.id, 'AAAAAAAAAA'], used: ['AAAAAAAAAA', pending.json.id] })
+    expect(await metricRows(id)).toEqual({ marks: 0, batches: 0 })
+    await report(id, { seen: ['AAAAAAAAAA', a] })
+    expect(await waiting('impression')).toBe(1)
+  })
+
+  it('ignores bots, whatever they send', async () => {
+    await clearTallies()
+    for (const agent of ['Mozilla/5.0 (compatible; Googlebot/2.1)', 'Mozilla/5.0 HeadlessChrome/142.0', '']) {
+      const id = randomUUID()
+      const headers = { 'user-agent': agent }
+      expect((await report(id, { seen: [a], used: [a] }, { headers })).status).toBe(200)
+      const beacon = { seen: [a], used: [a], visitorId: id, leaving: true }
+      expect((await t.request('POST', '/api/presence', { body: beacon, headers })).status).toBe(204)
+      expect(await metricRows(id), agent).toEqual({ marks: 0, batches: 0 })
+      expect((await t.db.query('SELECT 1 FROM visitors WHERE id = $1', [id])).rowCount).toBe(0)
+    }
+  })
+
+  it('ignores browsers over the per-IP limit (made-up IDs), also when they copy', async () => {
+    const crowded = '198.51.100.70'
+    for (let i = 0; i < 60; i++) await t.visitor(crowded)
+    const uncounted = randomUUID()
+    await clearTallies()
+    await report(uncounted, { seen: [a], used: [a] }, { ip: crowded })
+    const copied = await t.request('POST', `/api/prompts/${b}/copy`, { visitor: uncounted, ip: crowded })
+    expect(copied.json).toEqual({ counted: true })
+    expect(await metricRows(uncounted)).toEqual({ marks: 0, batches: 0 })
+  })
+
+  it('takes at most 50 in one request, and only well-formed IDs', async () => {
+    const made = (n: number) => Array.from({ length: n }, (_, i) => `A${String(i).padStart(9, '0')}`)
+    const id = await t.visitor()
+    await clearTallies()
+    expect((await report(id, { seen: [...made(48), a], used: [a] })).status).toBe(200)
+    expect(await waiting('impression')).toBe(1)
+    for (const body of [
+      { seen: made(51) },
+      { used: made(51) },
+      { viewed: made(51) },
+      { seen: made(30), used: made(21) },
+      { seen: made(20), used: made(20), viewed: made(11) },
+      { seen: ['not-an-id!'] },
+      { seen: a },
+    ]) {
+      const res = await report(id, body)
+      expect(res.status, JSON.stringify(body).slice(0, 60)).toBe(400)
+      expect(Object.keys(res.json.error.fields)).toHaveLength(1)
+    }
+    expect(await waiting('impression')).toBe(1)
+  })
+
+  it('writes one row per browser per day and one waiting row per kind, however big the batch', async () => {
+    const many: string[] = []
+    for (let i = 0; i < 12; i++) many.push(await t.publish())
+    await clearTallies()
+    const id = await t.visitor()
+    await report(id, { seen: many, used: many.slice(0, 3) })
+    expect(await metricRows(id)).toEqual({ marks: 1, batches: 2 })
+    // Later batches add to the same row.
+    t.advance(HOUR)
+    await report(id, { seen: [a, many[0]!], used: [a] })
+    expect(await metricRows(id)).toEqual({ marks: 1, batches: 4 })
+    expect(await waiting('impression')).toBe(13)
+    // Each prompt is in it once: 4 bytes an item.
+    const { rows } = await t.db.query<{ seen: number; used: number }>(
+      'SELECT cardinality(seen) AS seen, cardinality(used) AS used FROM counted_today WHERE visitor_id = $1',
+      [id],
+    )
+    expect(rows).toEqual([{ seen: 13, used: 4 }])
+    // Nothing new in it: nothing is written, not even the row again.
+    const before = await engagementState(id)
+    t.advance(5 * SECOND)
+    await report(id, { seen: [...many, a], used: [a, ...many.slice(0, 3)] })
+    expect(await engagementState(id)).toBe(before)
+  })
+
+  it('counts simultaneous reports of the same thing from one browser once', async () => {
+    await clearTallies()
+    const id = await t.visitor()
+    const replies = await Promise.all([
+      ...Array.from({ length: 12 }, () => report(id, { seen: [a, b], used: [a] })),
+      ...Array.from({ length: 4 }, () => t.request('POST', `/api/prompts/${a}/copy`, { visitor: id })),
+    ])
+    expect(replies.every((r) => r.status === 200)).toBe(true)
+    expect([await waiting('impression', a), await waiting('impression', b), await waiting('used', a)]).toEqual([
+      1, 1, 1,
+    ])
+  })
+
+  it('stops counting a browser at its daily limit', async () => {
+    await clearTallies()
+    const id = await t.visitor()
+    const day = utcDay(t.now())
+    const record = (seen: string[], used: string[] = []) => recordEvents(t.db, day, id, { seen, used }, t.now(), 2)
+    expect(await record([a], [a])).toEqual({ seen: 1, used: 1 })
+    expect(await record([b])).toEqual({ seen: 0, used: 0 })
+    expect(await waiting('impression')).toBe(1)
+  })
+
+  it('leaves presence alone when a report comes too soon, but still counts it', async () => {
+    await clearTallies()
+    const id = await t.visitor()
+    const before = await lastSeen(id)
+    t.advance(5 * SECOND)
+    await report(id, { seen: [a] })
+    expect(await waiting('impression', a)).toBe(1)
+    expect(await lastSeen(id)).toBe(before)
+  })
+
+  it('counts what tabs from before this change send (views) as uses', async () => {
+    await clearTallies()
+    const id = await t.visitor()
+    await report(id, { viewed: [a] })
+    await report(id, { used: [a] })
+    expect([await waiting('used', a), await waiting('impression', a)]).toEqual([1, 0])
+  })
+
+  describe('from a page that is hidden or closing (a beacon)', () => {
+    it('takes the browser from the body, replies with nothing and does not make it live', async () => {
+      await clearTallies()
+      const id = await t.visitor()
+      const before = await lastSeen(id)
+      t.advance(HOUR)
+      const res = await t.request('POST', '/api/presence', {
+        body: { seen: [a], used: [b], visitorId: id, leaving: true },
+      })
+      expect([res.status, res.json]).toEqual([204, null])
+      expect([await waiting('impression', a), await waiting('used', b)]).toEqual([1, 1])
+      expect(await lastSeen(id)).toBe(before)
+      // Counted already, so a heartbeat reporting the same adds nothing.
+      await report(id, { seen: [a], used: [b] })
+      expect([await waiting('impression', a), await waiting('used', b)]).toEqual([1, 1])
+    })
+
+    it('does nothing without anything to report', async () => {
+      const id = randomUUID()
+      const res = await t.request('POST', '/api/presence', { body: { visitorId: id, leaving: true } })
+      expect(res.status).toBe(204)
+      expect((await t.db.query('SELECT 1 FROM visitors WHERE id = $1', [id])).rowCount).toBe(0)
+    })
+
+    it('needs a valid visitor ID, and the header goes first', async () => {
+      const body = { seen: [a], leaving: true }
+      expect((await t.request('POST', '/api/presence', { body })).json.error.code).toBe('bad_request')
+      const bad = await t.request('POST', '/api/presence', { body: { ...body, visitorId: 'nope' } })
+      expect(bad.status).toBe(400)
+      await clearTallies()
+      const id = await t.visitor()
+      const other = await t.visitor()
+      await report(id, { ...body, visitorId: other })
+      expect((await metricRows(id)).marks).toBe(1)
+      expect((await metricRows(other)).marks).toBe(0)
+    })
+
+    it('is refused from other sites, and unless it is JSON', async () => {
+      const id = await t.visitor()
+      const body = { seen: [a], visitorId: id, leaving: true }
+      const crossSite = await t.request('POST', '/api/presence', { body, headers: { 'sec-fetch-site': 'cross-site' } })
+      expect(crossSite.status).toBe(403)
+      // These content types need no CORS preflight, so another site could send them.
+      for (const type of ['text/plain', 'text/plain; x=application/json', 'application/x-www-form-urlencoded']) {
+        const res = await t.app.request('/api/presence', {
+          method: 'POST',
+          headers: { 'content-type': type, 'user-agent': BROWSER_UA },
+          body: JSON.stringify(body),
+        })
+        expect(res.status, type).toBe(400)
+      }
+      const charset = await t.app.request('/api/presence', {
+        method: 'POST',
+        headers: { 'content-type': 'Application/JSON; charset=utf-8', 'user-agent': BROWSER_UA },
+        body: JSON.stringify(body),
+      })
+      expect(charset.status).toBe(204)
+    })
   })
 })
 

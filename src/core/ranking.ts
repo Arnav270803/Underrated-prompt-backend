@@ -4,34 +4,32 @@
  */
 import type { PromptType, SortKey, TrendWindow } from '../contract/catalog'
 import { RANKING } from './limits'
-import { hoursBetween } from './time'
 
 export interface RankInput {
   id: string
   type: PromptType
   publishedAt: Date
+  /** All time. */
   likes: number
   copies: number
-  views: number
-  /** Likes + copies over the last 7 days, each day worth 80% of the next. */
+  /** All time: people who opened it, copied it, or opened it in an AI tool (once per browser per day). */
+  used: number
+  /** All time: times its card was seen (once per browser per day). */
+  impressions: number
+  /** Points (below) over the last 7 days, each day worth 80% of the next. */
   recent: number
-  /** Likes + copies received in the last 24 hours, 7 days and 30 days. */
+  /** Points in the last 24 hours, 7 days and 30 days. */
   day: number
   week: number
   month: number
 }
 
-export const engagement = (likes: number, copies: number) => likes + RANKING.copyWeight * copies
+/** The points behind Trending, its page and Popular: impressions + 50 × used. */
+export const points = (impressions: number, used: number) => impressions + RANKING.usedWeight * used
 
-/** Popular: views + 3 × likes + 6 × copies, all time (RANKING.popularity). */
-export function popularityScore(input: Pick<RankInput, 'views' | 'likes' | 'copies'>): number {
-  const weight = RANKING.popularity
-  return weight.view * input.views + weight.like * input.likes + weight.copy * input.copies
-}
-
-export function trendingScore(input: RankInput, now: Date): number {
-  const age = hoursBetween(input.publishedAt, now)
-  return input.recent + RANKING.freshBoost * 0.5 ** (age / RANKING.freshHalfLifeHours)
+/** Popular: all-time points, plus 150 per like. (A copy is a use already; adding copies would count them twice.) */
+export function popularityScore(input: Pick<RankInput, 'impressions' | 'used' | 'likes'>): number {
+  return points(input.impressions, input.used) + RANKING.popularLikeWeight * input.likes
 }
 
 /** Newer first, then by ID, so every ordering is stable. */
@@ -53,38 +51,47 @@ function median(values: number[]): number {
 }
 
 /**
- * Underrated: prompts with fewer views than most (at or below the median) come first, best rate of likes and
- * copies per view first. Each prompt starts at the site average, as if it already had a few hundred views,
- * so one lucky like on a brand-new prompt can't win. The more-seen half follows, by the same rate: a sort
- * never hides a live prompt, so every list still shows everything in it.
+ * How many have seen it: its impressions, or its uses if there are more (links straight to its page, and whatever was
+ * opened before impressions were counted).
+ */
+const seenBy = (i: RankInput) => Math.max(i.impressions, i.used)
+
+/** What Underrated calls loved: likes + 2 × copies. */
+const loved = (i: RankInput) => i.likes + RANKING.copyWeight * i.copies
+
+/**
+ * Underrated: prompts seen by no more people than the median come first, best rate of likes and copies per person
+ * first. Each prompt starts at the site average, as if a few hundred people had seen it already, so one lucky like
+ * on a brand-new prompt can't win. The more-seen half follows, by the same rate: a sort never hides a live prompt,
+ * so every list still shows everything in it.
  */
 export function underratedOrder(inputs: RankInput[]): string[] {
   if (!inputs.length) return []
-  const totalViews = inputs.reduce((sum, i) => sum + i.views, 0)
-  const totalEngagement = inputs.reduce((sum, i) => sum + engagement(i.likes, i.copies), 0)
-  const siteRate = totalViews > 0 ? totalEngagement / totalViews : RANKING.defaultRate
-  const prior = RANKING.underratedPriorViews
-  const cutoff = median(inputs.map((i) => i.views))
-  const rate = (i: RankInput) => (engagement(i.likes, i.copies) + prior * siteRate) / (i.views + prior)
+  const totalSeen = inputs.reduce((sum, i) => sum + seenBy(i), 0)
+  const totalLoved = inputs.reduce((sum, i) => sum + loved(i), 0)
+  const siteRate = totalSeen > 0 ? totalLoved / totalSeen : RANKING.defaultRate
+  const prior = RANKING.underratedPriorSeen
+  const cutoff = median(inputs.map(seenBy))
+  const rate = (i: RankInput) => (loved(i) + prior * siteRate) / (seenBy(i) + prior)
   return [
     ...orderBy(
-      inputs.filter((i) => i.views <= cutoff),
+      inputs.filter((i) => seenBy(i) <= cutoff),
       rate,
     ),
     ...orderBy(
-      inputs.filter((i) => i.views > cutoff),
+      inputs.filter((i) => seenBy(i) > cutoff),
       rate,
     ),
   ]
 }
 
 /** Every input's ID, in the order of `sort`. Each sort keeps every prompt; only the order differs. */
-export function sortIds(inputs: RankInput[], sort: SortKey, now: Date): string[] {
+export function sortIds(inputs: RankInput[], sort: SortKey): string[] {
   switch (sort) {
     case 'popular':
       return orderBy(inputs, popularityScore)
     case 'trending':
-      return orderBy(inputs, (i) => trendingScore(i, now))
+      return orderBy(inputs, (i) => i.recent)
     case 'underrated':
       return underratedOrder(inputs)
     case 'copied':
@@ -96,13 +103,13 @@ export function sortIds(inputs: RankInput[], sort: SortKey, now: Date): string[]
   }
 }
 
-/** The Trending page: likes and copies received inside the window (all time: total likes and copies). */
+/** The Trending page: points received inside the window (all time: all points). */
 export function windowOrder(inputs: RankInput[], window: TrendWindow, limit: number): string[] {
   const score: Record<TrendWindow, (i: RankInput) => number> = {
     day: (i) => i.day,
     week: (i) => i.week,
     month: (i) => i.month,
-    all: (i) => engagement(i.likes, i.copies),
+    all: (i) => points(i.impressions, i.used),
   }
   return orderBy(inputs, score[window]).slice(0, limit)
 }

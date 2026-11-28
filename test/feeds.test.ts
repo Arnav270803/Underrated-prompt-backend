@@ -1,7 +1,7 @@
 /**
  * The All list and the category lists: every approved (live) prompt is in All under every sort, whatever its type,
  * and in its own category; nothing waiting or turned down is anywhere; the default list (Popular) is ordered by
- * views, likes and copies, newer first on ties; long lists get as many pages as they need.
+ * impressions, uses and likes, newer first on ties; long lists get as many pages as they need.
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -140,39 +140,35 @@ describe('the All list', () => {
     })
   })
 
-  it('is ordered by popularity (views + 3 × likes + 6 × copies), newer first on a tie', async () => {
-    // Five more prompts, each a second newer than the one before.
-    for (const name of ['viewed', 'liked', 'copied', 'quietOld', 'quietNew']) {
+  it('is ordered by popularity (impressions + 50 × used + 150 × likes), newer first on a tie', async () => {
+    // Six more prompts, each a second newer than the one before.
+    for (const name of ['seen', 'used', 'copied', 'liked', 'quietOld', 'quietNew']) {
       t.advance(1000)
       ids[name] = await t.publish({ title: `Popularity check ${name}` })
     }
-    // Real engagement through the API: 3 views; 1 view + 1 like; 1 copy.
+    // Real engagement through the API: 3 impressions; 1 use; 1 copy (a use, however often it's opened too); 1 like.
     for (let i = 0; i < 3; i++) {
       const visitor = await t.visitor(`198.51.100.${i + 1}`)
-      await t.request('POST', '/api/presence', { visitor, body: { viewed: [ids.viewed] } })
+      await t.request('POST', '/api/presence', { visitor, body: { seen: [ids.seen] } })
     }
+    const opener = await t.visitor('198.51.100.10')
+    await t.request('POST', '/api/presence', { visitor: opener, body: { used: [ids.used] } })
     const fan = await t.visitor('198.51.100.20')
-    await t.request('POST', '/api/presence', { visitor: fan, body: { viewed: [ids.liked] } })
     expect((await t.request('PUT', `/api/prompts/${ids.liked}/like`, { visitor: fan })).status).toBe(200)
     const copier = await t.visitor('198.51.100.30')
     expect((await t.request('POST', `/api/prompts/${ids.copied}/copy`, { visitor: copier })).json).toEqual({
       counted: true,
     })
+    await t.request('POST', '/api/presence', { visitor: copier, body: { used: [ids.copied] } })
     t.advance(MINUTE)
     await publish() // adds up the tallies
     t.advance(5 * MINUTE)
     await publish(['ranking'])
 
-    const { popularity } = RANKING
-    const scores = {
-      viewed: 3 * popularity.view,
-      liked: popularity.view + popularity.like,
-      copied: popularity.copy,
-    }
-    expect(scores).toEqual({ viewed: 3, liked: 4, copied: 6 })
-    // copied 6 > liked 4 > viewed 3 > then the untouched ones, newest first (quietNew, quietOld, then the two from
-    // the first test: image was approved after productive).
-    const expected = [ids.copied, ids.liked, ids.viewed, ids.quietNew, ids.quietOld, ids.image, ids.productive]
+    expect([RANKING.usedWeight, RANKING.popularLikeWeight]).toEqual([50, 150])
+    // liked 150 > copied 50 = used 50 (the newer one first) > seen 3 > then the untouched ones, newest first (quietNew,
+    // quietOld, then the two from the first test: image was approved after productive).
+    const expected = [ids.liked, ids.copied, ids.used, ids.seen, ids.quietNew, ids.quietOld, ids.image, ids.productive]
     expect((await wholeList('popular', 'all')).ids).toEqual(expected)
     // A category list uses the same order for its own prompts.
     expect((await wholeList('popular', 'image')).ids).toEqual(expected.filter((id) => id !== ids.productive))
@@ -207,7 +203,7 @@ describe('the All list', () => {
     await publish(['ranking'])
 
     const live = await liveIds()
-    expect(live.length).toBe(117)
+    expect(live.length).toBe(118)
     const hidden = Array.from({ length: 6 }, (_, i) => `H${String(i + 1).padStart(9, '0')}`)
     const pages = Math.ceil(live.length / FEED_LIMITS.pageSize)
     expect(pages).toBeGreaterThan(5)

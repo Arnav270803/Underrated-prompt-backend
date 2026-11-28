@@ -55,8 +55,8 @@ export const TEST_CLIENT_TOKEN = 'underrated-smoke'
 
 /**
  * This project's own smoke test. The server registers its browser (so likes and copies can be tried) but never
- * counts it as a visitor, shows it as live, or counts its views and copies. Claiming to be one only takes your
- * own browser out of the counts, so there's nothing to gain by faking it.
+ * counts it as a visitor, shows it as live, or counts its impressions, uses and copies. Claiming to be one only takes
+ * your own browser out of the counts, so there's nothing to gain by faking it.
  */
 export function isTestClient(userAgent: string | undefined): boolean {
   return Boolean(userAgent?.toLowerCase().includes(TEST_CLIENT_TOKEN))

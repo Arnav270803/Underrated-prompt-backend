@@ -94,7 +94,7 @@ export async function createTestApp(env: Record<string, string> = {}) {
     /** A browser that has checked in (so its likes and copies are accepted). */
     async visitor(ip = '203.0.113.7') {
       const id = randomUUID()
-      const res = await request('POST', '/api/presence', { visitor: id, ip, body: { viewed: [] } })
+      const res = await request('POST', '/api/presence', { visitor: id, ip, body: {} })
       if (res.status !== 200) throw new Error(`heartbeat failed: ${res.status} ${JSON.stringify(res.json)}`)
       return id
     },

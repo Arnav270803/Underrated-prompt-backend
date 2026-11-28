@@ -22,7 +22,7 @@ import { ensureStatsRow, insertOutbox } from '../db/sql/publishing'
 import { setUserBan } from '../db/sql/users'
 import { requireAdmin } from './accounts'
 import type { Deps, Identity } from './types'
-import { toCard, toSubmission } from './views'
+import { NO_STATS, toCard, toSubmission } from './views'
 
 const QUEUE_SIZE = 50
 
@@ -55,7 +55,7 @@ export function createModerationService({ db, storage, clock }: Deps) {
             prompt,
             author,
             await imagesForPrompts(db, [prompt.id]),
-            { likes: 0, copies: 0, views: 0 },
+            NO_STATS,
             storage,
           )
           return {

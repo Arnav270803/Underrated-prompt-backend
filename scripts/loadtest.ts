@@ -4,8 +4,8 @@
  *
  *   npm run loadtest -- --base http://localhost:8787 --rate 200 --seconds 30 --visitors 3000
  *
- * Mix: 70% heartbeats (each reporting a viewed prompt), 15% likes, 5% unlikes, 10% copies, spread over many
- * browsers. Target from the plan: 95% of requests under 50 ms at 200 requests a second.
+ * Mix: 70% heartbeats (each reporting a screenful of impressions, and every third one a use), 15% likes, 5% unlikes,
+ * 10% copies, spread over many browsers. Target from the plan: 95% of requests under 50 ms at 200 requests a second.
  */
 import { randomUUID } from 'node:crypto'
 
@@ -22,6 +22,9 @@ const UA = 'Mozilla/5.0 (load test) AppleWebKit/537.36 Chrome/142.0 Safari/537.3
 
 type Kind = 'heartbeat' | 'like' | 'unlike' | 'copy'
 
+/** Cards on one screen. */
+const SCREENFUL = 12
+
 async function send(kind: Kind, visitor: string, prompt: string) {
   const headers: Record<string, string> = { 'x-visitor-id': visitor, 'user-agent': UA }
   let method = 'POST'
@@ -29,7 +32,9 @@ async function send(kind: Kind, visitor: string, prompt: string) {
   let body: string | undefined
   if (kind === 'heartbeat') {
     headers['content-type'] = 'application/json'
-    body = JSON.stringify({ viewed: [prompt] })
+    const from = prompts.indexOf(prompt)
+    const seen = prompts.slice(from, from + SCREENFUL)
+    body = JSON.stringify({ seen, used: Math.random() < 1 / 3 ? [prompt] : [] })
   } else if (kind === 'like' || kind === 'unlike') {
     method = kind === 'like' ? 'PUT' : 'DELETE'
     path = `/api/prompts/${prompt}/like`

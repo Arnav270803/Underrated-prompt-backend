@@ -6,6 +6,7 @@
 import { readFile } from 'node:fs/promises'
 import type { PromptType } from '../contract/catalog'
 import { extractVariables, slugify } from '../contract/text'
+import { hash32 } from '../core/hash'
 import { newImageId } from '../core/ids'
 import { DAY, HOUR } from '../core/time'
 import { readWebpInfo } from '../core/webp'
@@ -34,13 +35,16 @@ interface SeedFile {
     settings: string
     videoUrl: string
     publishedHoursAgo: number
-    stats: [likes: number, copies: number, views: number]
+    stats: [likes: number, copies: number, used: number]
   }>
 }
 
 const SEED_DIR = new URL('./seed/', import.meta.url)
 export const DEMO_EMAIL_DOMAIN = 'demo.local'
 const DEMO_VISITORS = 41_927
+
+/** Impressions for each use, from 7 to 13: some cards make people click more than others. */
+const impressionsPerUse = (id: string) => 7 + (Math.abs(hash32(id)) % 7)
 
 /** Splits `total` over `parts` slots, newest first, a little heavier on recent days. */
 function spread(total: number, parts: number): number[] {
@@ -125,14 +129,13 @@ export async function seedDemo(deps: Pick<Deps, 'db' | 'storage' | 'clock' | 'lo
         })
       }
 
-      const [likes, copies, views] = p.stats
+      const [likes, copies, used] = p.stats
+      const impressions = used * impressionsPerUse(p.id)
       await ensureStatsRow(q, p.id, publishedAt)
-      await q.query('UPDATE prompt_stats SET likes = $2, copies = $3, views = $4 WHERE prompt_id = $1', [
-        p.id,
-        likes,
-        copies,
-        views,
-      ])
+      await q.query(
+        'UPDATE prompt_stats SET likes = $2, copies = $3, used = $4, impressions = $5 WHERE prompt_id = $1',
+        [p.id, likes, copies, used, impressions],
+      )
       // Real like rows, so the daily re-check (likes table → counters) keeps these numbers.
       await q.query(
         `INSERT INTO likes (prompt_id, visitor_id, counted, created_at)
@@ -142,21 +145,21 @@ export async function seedDemo(deps: Pick<Deps, 'db' | 'storage' | 'clock' | 'lo
 
       // History for Trending: per day over the prompt's life (up to 30 days), per hour for today.
       const days = Math.max(1, Math.min(30, Math.ceil(p.publishedHoursAgo / 24)))
-      const [dailyLikes, dailyCopies, dailyViews] = [spread(likes, days), spread(copies, days), spread(views, days)]
+      const daily = [likes, copies, used, impressions].map((total) => spread(total, days))
       for (let d = 0; d < days; d++) {
         await q.query(
-          `INSERT INTO prompt_stats_daily (prompt_id, day, likes, copies, views)
-           VALUES ($1, ($2::timestamptz AT TIME ZONE 'UTC')::date, $3, $4, $5)`,
-          [p.id, new Date(now - d * DAY), dailyLikes[d], dailyCopies[d], dailyViews[d]],
+          `INSERT INTO prompt_stats_daily (prompt_id, day, likes, copies, used, impressions)
+           VALUES ($1, ($2::timestamptz AT TIME ZONE 'UTC')::date, $3, $4, $5, $6)`,
+          [p.id, new Date(now - d * DAY), ...daily.map((counter) => counter[d])],
         )
       }
       const hours = Math.max(1, Math.min(24, Math.ceil(p.publishedHoursAgo)))
-      const [hourlyLikes, hourlyCopies] = [spread(dailyLikes[0]!, hours), spread(dailyCopies[0]!, hours)]
+      const hourly = daily.map((counter) => spread(counter[0]!, hours))
       for (let h = 0; h < hours; h++) {
         await q.query(
-          `INSERT INTO prompt_stats_hourly (prompt_id, hour, likes, copies, views)
-           VALUES ($1, date_trunc('hour', $2::timestamptz), $3, $4, 0)`,
-          [p.id, new Date(now - h * HOUR), hourlyLikes[h], hourlyCopies[h]],
+          `INSERT INTO prompt_stats_hourly (prompt_id, hour, likes, copies, used, impressions)
+           VALUES ($1, date_trunc('hour', $2::timestamptz), $3, $4, $5, $6)`,
+          [p.id, new Date(now - h * HOUR), ...hourly.map((counter) => counter[h])],
         )
       }
 

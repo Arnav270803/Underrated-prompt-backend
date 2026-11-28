@@ -20,9 +20,9 @@ export async function readJson<S extends z.ZodType>(c: Context, schema: S): Prom
   const text = await c.req.text()
   let value: unknown = {}
   if (text.trim()) {
-    if (!(c.req.header('content-type') ?? '').toLowerCase().includes('application/json')) {
-      throw fail.badRequest('Send JSON with Content-Type: application/json.')
-    }
+    // The type itself, not a mention of it: "text/plain; x=application/json" needs no CORS preflight.
+    const type = (c.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
+    if (type !== 'application/json') throw fail.badRequest('Send JSON with Content-Type: application/json.')
     try {
       value = JSON.parse(text)
     } catch {

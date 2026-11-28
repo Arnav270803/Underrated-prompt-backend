@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { z } from 'zod'
+import { TREND_WINDOWS, type TrendWindow } from '../src/contract/catalog'
 import {
   creatorFileSchema,
   FILE_PATHS,
@@ -12,7 +13,8 @@ import {
   siteStatsFileSchema,
   trendingFileSchema,
 } from '../src/contract/files'
-import { DAY, HOUR, MINUTE } from '../src/core/time'
+import { points } from '../src/core/ranking'
+import { DAY, HOUR, MINUTE, utcDay } from '../src/core/time'
 import { recordPublishedFiles } from '../src/db/sql/publishing'
 import { type PublisherTask, runPublisher } from '../src/publisher/run'
 import type { Storage } from '../src/storage/types'
@@ -230,14 +232,21 @@ describe('publisher', () => {
     await t.request('PUT', `/api/prompts/${ids.neon}/like`, { visitor })
     await t.request('POST', `/api/prompts/${ids.neon}/copy`, { visitor })
     t.advance(30_000)
-    await t.request('POST', '/api/presence', { visitor, body: { viewed: [ids.neon, ids.moody] } })
+    const seen = [ids.neon, ids.moody, ids.haiku]
+    await t.request('POST', '/api/presence', { visitor, body: { seen, used: [ids.neon, ids.moody] } })
     t.advance(MINUTE)
     const result = await publish()
-    expect(result.tallies).toBe(5)
+    // A visitor, a like, a copy and its use, three impressions and one more use (neon's was the copy).
+    expect(result.tallies).toBe(8)
     expect(result.files.written).toBe(2) // just the two stats files
     const stats = (await read<z.infer<typeof promptStatsFileSchema>>(FILE_PATHS.promptStats))!
-    expect(stats.prompts[ids.neon!]).toEqual([1, 1, 1])
-    expect(stats.prompts[ids.moody!]).toEqual([0, 0, 1])
+    // [likes, copies, used, impressions]
+    expect(stats.prompts[ids.neon!]).toEqual([1, 1, 1, 1])
+    expect(stats.prompts[ids.moody!]).toEqual([0, 0, 1, 1])
+    expect(stats.prompts[ids.haiku!]).toEqual([0, 0, 0, 1])
+    // Nothing is left per event: the waiting batches are gone, and one row says what this browser was counted for.
+    expect((await t.db.query('SELECT 1 FROM tally_batches')).rowCount).toBe(0)
+    expect((await t.db.query('SELECT 1 FROM counted_today')).rowCount).toBe(1)
     expect((await read<{ visitors: number; live: number }>(FILE_PATHS.siteStats))!).toMatchObject({
       visitors: 1,
       live: 1,
@@ -247,6 +256,80 @@ describe('publisher', () => {
     await publish()
     const top = (await read<z.infer<typeof feedFileSchema>>(FILE_PATHS.feed('top', 'all', 1)))!
     expect(top.items[0]!.id).toBe(ids.neon)
+  })
+
+  it("Trending's lists are impressions + 50 × used, per window and decaying by day, newer first on ties", async () => {
+    // Activity over the past weeks: [prompt, days ago, impressions, uses].
+    const history: Array<[id: string, daysAgo: number, impressions: number, used: number]> = [
+      [ids.moody!, 0, 30, 0],
+      [ids.moody!, 2, 20, 2],
+      [ids.neon!, 0, 0, 1],
+      [ids.neon!, 6, 10, 2], // inside the 7 days
+      [ids.neon!, 7, 400, 9], // outside: this month only
+      [ids.haiku!, 1, 49, 0],
+      [ids.haiku!, 12, 10, 4],
+      [ids.haiku!, 40, 1000, 40], // all time only
+    ]
+    for (const [id, daysAgo, impressions, used] of history) {
+      const at = new Date(t.now().getTime() - daysAgo * DAY)
+      for (const [kind, count] of [
+        ['impression', impressions],
+        ['used', used],
+      ] as const) {
+        // Batches of up to 50, as browsers send them.
+        for (let left = count; left > 0; left -= 50) {
+          await t.db.query(
+            'INSERT INTO tally_batches (kind, prompt_ids, created_at) VALUES ($1, array_fill($2::text, ARRAY[$3::int]), $4)',
+            [kind, id, Math.min(50, left), at],
+          )
+        }
+      }
+    }
+    t.advance(MINUTE)
+    await publish(['ranking'])
+
+    // The formula, worked out here from the daily table and the published counters.
+    const { rows: days } = await t.db.query<{ prompt_id: string; day: string; impressions: number; used: number }>(
+      'SELECT prompt_id, day, impressions, used FROM prompt_stats_daily',
+    )
+    const today = Date.parse(utcDay(t.now()))
+    const ago = (day: string) => Math.round((today - Date.parse(day)) / DAY)
+    const sum = (id: string, weight: (daysAgo: number) => number) =>
+      days
+        .filter((d) => d.prompt_id === id)
+        .reduce((total, d) => total + points(d.impressions, d.used) * weight(ago(d.day)), 0)
+    const stats = (await read<z.infer<typeof promptStatsFileSchema>>(FILE_PATHS.promptStats))!.prompts
+    const cards = (await read<z.infer<typeof feedFileSchema>>(FILE_PATHS.feed('new', 'all', 1)))!.items
+    // "New" first: a stable sort keeps the newer one ahead on equal scores.
+    const byScore = (score: (id: string) => number) =>
+      cards.map((c) => c.id).sort((a, b) => Math.round((score(b) - score(a)) * 1e6))
+
+    const decayed = (id: string) => sum(id, (d) => (d < 7 ? 0.8 ** d : 0))
+    const trending = (await read<z.infer<typeof feedFileSchema>>(FILE_PATHS.feed('trending', 'all', 1)))!
+    expect(trending.items.map((c) => c.id)).toEqual(byScore(decayed))
+    // By hand, with the visitor of the test above: moody 81 + 120 × 0.64, neon 101 + 110 × 0.8⁶ (its burst seven days
+    // ago would put it first, and is out), haiku 1 + 49 × 0.8.
+    expect([decayed(ids.moody!), decayed(ids.neon!), decayed(ids.haiku!)].map((s) => Math.round(s * 10) / 10)).toEqual([
+      157.8, 129.8, 40.2,
+    ])
+
+    const score: Record<TrendWindow, (id: string) => number> = {
+      day: (id) => sum(id, (d) => (d < 1 ? 1 : 0)), // (nothing here is between 0 and 24 hours into yesterday)
+      week: (id) => sum(id, (d) => (d < 7 ? 1 : 0)),
+      month: (id) => sum(id, (d) => (d < 30 ? 1 : 0)),
+      all: (id) => points(stats[id]![3], stats[id]![2]),
+    }
+    const orders = new Set<string>()
+    for (const window of TREND_WINDOWS) {
+      const list = (await read<z.infer<typeof trendingFileSchema>>(FILE_PATHS.trending(window)))!.items
+      expect(
+        list.map((c) => c.id),
+        window,
+      ).toEqual(byScore(score[window]))
+      expect(list.map((c) => c.rank)).toEqual(list.map((_, i) => i + 1))
+      orders.add(list.map((c) => c.id).join())
+    }
+    expect(orders.size).toBeGreaterThan(1)
   })
 
   it('publishes JPEG images as .jpg files', async () => {
@@ -391,6 +474,36 @@ describe('publisher', () => {
     expect(rows[0]!.likes).toBe(1)
     const digest = await t.storage.readPrivate(`ops/digest/${t.now().toISOString().slice(0, 10)}.json`)
     expect(JSON.parse(new TextDecoder().decode(digest!.bytes))).toMatchObject({ pending: 1 })
+  })
+
+  it("once a day, clears the marks of what browsers were counted for earlier; today's stay", async () => {
+    const visitor = await t.visitor('192.0.2.210')
+    await t.request('POST', '/api/presence', { visitor, body: { seen: [ids.neon], used: [ids.moody] } })
+    await t.request('POST', `/api/prompts/${ids.neon}/copy`, { visitor })
+    const marks = async () => {
+      const { rows } = await t.db.query<{ day: string }>(
+        'SELECT day FROM counted_today UNION ALL SELECT day FROM seen_today ORDER BY day',
+      )
+      return rows.map((r) => r.day)
+    }
+    const earlier = utcDay(t.now())
+    expect(await marks()).toContain(earlier)
+    t.advance(DAY)
+    // Back the next day, before the daily job has run: counted again, and kept by that job.
+    await t.request('POST', '/api/presence', { visitor, body: { seen: [ids.neon] } })
+    const result = await publish()
+    expect(result.tasks).toContain('daily')
+    expect(await marks()).toEqual([utcDay(t.now())])
+    expect((await t.db.query('SELECT 1 FROM tally_batches')).rowCount).toBe(0)
+    // The sums stay: per day for good, per hour for two days.
+    t.advance(2 * DAY)
+    await publish(['hourly'])
+    const oldest = await t.db.query<{ hour: Date }>('SELECT min(hour) AS hour FROM prompt_stats_hourly')
+    expect(
+      oldest.rows[0]!.hour === null || t.now().getTime() - new Date(oldest.rows[0]!.hour).getTime() <= 2 * DAY,
+    ).toBe(true)
+    const kept = await t.db.query('SELECT 1 FROM prompt_stats_daily WHERE day = $1::date', [earlier])
+    expect(kept.rowCount).toBeGreaterThan(0)
   })
 
   it('once a day, re-derives the Visitors total from the visitors table', async () => {

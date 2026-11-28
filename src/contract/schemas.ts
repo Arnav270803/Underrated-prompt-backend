@@ -32,9 +32,30 @@ export const httpUrlSchema = z
 
 /* ---------------------------------------------------------------- requests */
 
-export const heartbeatRequest = z.object({
-  viewed: z.array(promptIdSchema).max(L.viewedPerHeartbeat).default([]),
-})
+/** What this browser did since it last checked in, at most `eventsPerBatch` of it. */
+const promptIds = z.array(promptIdSchema).max(L.eventsPerBatch, `At most ${L.eventsPerBatch} at a time`).default([])
+
+/**
+ * A heartbeat, or (`leaving`) what's left to report as the page is hidden or closes. Items are named by ID only, so
+ * whatever is published as a row of `prompts` is counted the same way.
+ */
+export const heartbeatRequest = z
+  .object({
+    /** Cards seen: at least half on screen for a second (impressions). */
+    seen: promptIds,
+    /** Prompts used: page opened, copied, or opened in an AI tool. */
+    used: promptIds,
+    /** What tabs opened before impressions existed call `used`. */
+    viewed: promptIds,
+    /** A beacon can't carry headers, so it has the visitor ID here. Otherwise it's in X-Visitor-Id. */
+    visitorId: visitorIdSchema.optional(),
+    /** Sent by a page that is hidden or closing: its events count, but the browser isn't marked live. */
+    leaving: z.boolean().default(false),
+  })
+  .refine((v) => v.seen.length + v.used.length + v.viewed.length <= L.eventsPerBatch, {
+    message: `At most ${L.eventsPerBatch} at a time`,
+    path: ['seen'],
+  })
 
 export const reportRequest = z.object({
   promptId: promptIdSchema,
@@ -113,7 +134,14 @@ export const banRequest = z.object({
 
 /* ---------------------------------------------------------------- shared shapes in responses and files */
 
-export const statsSchema = z.object({ likes: int, copies: int, views: int })
+export const statsSchema = z.object({
+  likes: int,
+  copies: int,
+  /** Times its card was seen: once per browser per day. */
+  impressions: int,
+  /** People who used it (opened, copied, or opened it in an AI tool): once per browser per day. */
+  used: int,
+})
 
 export const authorSchema = z.object({ handle: z.string(), displayName: z.string() })
 

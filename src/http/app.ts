@@ -94,8 +94,8 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     })
   }
 
-  // Other websites can't make a visitor's browser like or report things. (Every write also needs a custom
-  // header, which browsers won't send cross-site without a CORS preflight that this API never approves.)
+  // Other websites can't make a visitor's browser like or report things. (Every write also needs a custom header or
+  // a JSON body, which browsers won't send cross-site without a CORS preflight that this API never approves.)
   app.use('/api/*', async (c, next) => {
     if (c.req.header('sec-fetch-site') === 'cross-site') throw fail.forbidden('Requests from other sites are refused.')
     await next()
@@ -118,10 +118,14 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
       name === 'cloudfront-viewer-address' && !trustCdnHeaders ? undefined : c.req.header(name)
     return clientIp(header, options.socketIp(c), config.TRUSTED_PROXY_HOPS)
   }
-  const visitor: MiddlewareHandler<AppEnv> = async (c, next) => {
-    const id = visitorIdSchema.safeParse(c.req.header('x-visitor-id'))
+  /** The browser calling, by its X-Visitor-Id header (or, without one, `otherwise`: a beacon's, from its body). */
+  const visitorOf = (c: Context, otherwise?: string): Visitor => {
+    const id = visitorIdSchema.safeParse(c.req.header('x-visitor-id') ?? otherwise)
     if (!id.success) throw fail.badRequest('Missing or invalid X-Visitor-Id header.')
-    c.set('visitor', { visitorId: id.data.toLowerCase(), ip: requestIp(c).ip, userAgent: c.req.header('user-agent') })
+    return { visitorId: id.data.toLowerCase(), ip: requestIp(c).ip, userAgent: c.req.header('user-agent') }
+  }
+  const visitor: MiddlewareHandler<AppEnv> = async (c, next) => {
+    c.set('visitor', visitorOf(c))
     await next()
   }
 
@@ -151,9 +155,13 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
   )
 
   if (surface !== 'api') {
-    app.post('/api/presence', visitor, async (c) => {
-      const { viewed } = await readJson(c, heartbeatRequest)
-      return c.json(await s.engagement.heartbeat(c.get('visitor'), viewed))
+    app.post('/api/presence', async (c) => {
+      const { seen, used, viewed, visitorId, leaving } = await readJson(c, heartbeatRequest)
+      const caller = visitorOf(c, visitorId)
+      const events = { seen, used: [...used, ...viewed] }
+      if (!leaving) return c.json(await s.engagement.heartbeat(caller, events))
+      await s.engagement.leave(caller, events)
+      return c.body(null, 204) // nobody reads the reply to a beacon
     })
     app.put('/api/prompts/:id/like', visitor, async (c) =>
       c.json(await s.engagement.like(c.get('visitor'), promptIdParam(c))),

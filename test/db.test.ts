@@ -1,8 +1,9 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { migrate } from '../src/db/migrate'
+import { countTallies } from '../src/db/sql/publishing'
 import type { Db } from '../src/db/types'
 import { createTestDb } from './helpers/db'
 
@@ -29,7 +30,9 @@ describe('migrations', () => {
       'uploads',
       'likes',
       'tallies',
+      'tally_batches',
       'seen_today',
+      'counted_today',
       'prompt_stats',
       'prompt_stats_hourly',
       'prompt_stats_daily',
@@ -69,6 +72,73 @@ describe('migrations', () => {
       `SELECT status, live_at FROM prompts WHERE id = 'Defaults01'`,
     )
     expect(rows[0]).toEqual({ status: 'pending', live_at: null })
+  })
+
+  it('0004 turns the views and copies counted so far into uses, and the code before it still works', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'up-migrations-'))
+    const all = new URL('../migrations/', import.meta.url)
+    for (const file of (await readdir(all)).filter((name) => /^000[123]_/.test(name))) {
+      await copyFile(new URL(file, all), join(dir, file))
+    }
+    const old = await createTestDb({ dir })
+    try {
+      // A site from before: one prompt with views and copies, one nobody looked at.
+      await old.query(
+        `INSERT INTO users (id, cognito_sub, email, handle, display_name)
+         VALUES ('00000000-0000-4000-8000-000000000001', 'sub-old', 'old@example.com', 'old', 'Old')`,
+      )
+      for (const id of ['Viewed0001', 'Copied0001', 'Quiet00001']) {
+        await old.query(
+          `INSERT INTO prompts (id, author_id, status, title, slug, type, what_it_does, body, content_hash)
+           VALUES ($1, '00000000-0000-4000-8000-000000000001', 'published', 'Title', 'title', 'image', 'x', 'y', $1)`,
+          [id],
+        )
+      }
+      await old.query(
+        `INSERT INTO prompt_stats (prompt_id, likes, copies, views)
+         VALUES ('Viewed0001', 4, 3, 10), ('Copied0001', 0, 7, 2), ('Quiet00001', 0, 0, 0)`,
+      )
+      for (const [table, at] of [
+        ['prompt_stats_hourly', "hour, likes, copies, views) VALUES ('Viewed0001', '2026-11-14T10:00:00Z'"],
+        ['prompt_stats_daily', "day, likes, copies, views) VALUES ('Viewed0001', '2026-11-14'"],
+      ]) {
+        await old.query(`INSERT INTO ${table} (prompt_id, ${at}, 4, 3, 10)`)
+      }
+
+      expect((await migrate(old)).applied).toEqual(['0004_impressions_and_used.sql'])
+      const { rows } = await old.query<{ prompt_id: string; used: number; impressions: number; likes: number }>(
+        'SELECT prompt_id, used, impressions, likes FROM prompt_stats ORDER BY prompt_id',
+      )
+      expect(rows).toEqual([
+        { prompt_id: 'Copied0001', used: 7, impressions: 0, likes: 0 },
+        { prompt_id: 'Quiet00001', used: 0, impressions: 0, likes: 0 },
+        { prompt_id: 'Viewed0001', used: 10, impressions: 0, likes: 4 },
+      ])
+      for (const table of ['prompt_stats_hourly', 'prompt_stats_daily']) {
+        const history = await old.query(`SELECT used, impressions FROM ${table}`)
+        expect(history.rows, table).toEqual([{ used: 10, impressions: 0 }])
+      }
+
+      // While a deploy is on, the previous code goes on writing views, and counting them, for a few minutes.
+      await old.query(
+        `INSERT INTO seen_today (day, kind, visitor_id, prompt_id)
+         VALUES ('2026-11-14', 'view', '00000000-0000-4000-8000-000000000002', 'Quiet00001')`,
+      )
+      await old.query(
+        `INSERT INTO tallies (prompt_id, kind, delta, created_at) VALUES ('Quiet00001', 'view', 1, '2026-11-14T10:00:00Z')`,
+      )
+      await old.query(
+        `INSERT INTO prompt_stats (prompt_id, likes, copies, views, updated_at) VALUES ('Quiet00001', 0, 0, 1, now())
+         ON CONFLICT (prompt_id) DO UPDATE SET views = prompt_stats.views + EXCLUDED.views`,
+      )
+      // A view the new code finds waiting is a use.
+      expect((await countTallies(old, new Date('2026-11-14T10:05:00Z'))).tallies).toBe(1)
+      const quiet = await old.query(`SELECT used, views FROM prompt_stats WHERE prompt_id = 'Quiet00001'`)
+      expect(quiet.rows).toEqual([{ used: 1, views: 1 }])
+    } finally {
+      await old.close()
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('refuses a migration that was edited after it ran', async () => {

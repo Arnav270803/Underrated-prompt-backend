@@ -33,10 +33,13 @@ export const promptFileSchema = z.object({
   related: z.array(cardSchema),
 })
 
-/** Counters for every published prompt: [likes, copies, views]. Changes often, so it lives apart from content. */
+/**
+ * Counters for every published prompt: [likes, copies, used, impressions]. Changes often, so it lives apart from
+ * content. (`used` took the place of the views that used to be third, so older tabs still read the row correctly.)
+ */
 export const promptStatsFileSchema = z.object({
   ...envelope,
-  prompts: z.record(promptIdSchema, z.tuple([int, int, int])),
+  prompts: z.record(promptIdSchema, z.tuple([int, int, int, int])),
 })
 
 export const siteStatsFileSchema = z.object({ ...envelope, visitors: int, live: int })

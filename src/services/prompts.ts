@@ -21,14 +21,14 @@ import {
   removePublishedPrompt,
   updatePromptContent,
 } from '../db/sql/prompts'
-import { insertOutbox } from '../db/sql/publishing'
+import { insertOutbox, statsOfPrompts } from '../db/sql/publishing'
 import { bumpCounter } from '../db/sql/rate'
 import { markUploadsAttached } from '../db/sql/uploads'
 import type { Queryable } from '../db/types'
 import { requireActiveCreator, requireProfile } from './accounts'
 import type { Deps, Identity } from './types'
 import { type VerifiedUpload, verifyUploads } from './uploads'
-import { toSubmission } from './views'
+import { NO_STATS, toSubmission } from './views'
 
 const DUPLICATE = 'This exact prompt is already on the site.'
 
@@ -106,11 +106,8 @@ export function createPromptService(deps: Deps) {
     const prompt = await getPrompt(db, promptId)
     if (!prompt) throw fail.notFound()
     const images = await imagesForPrompts(db, [promptId])
-    const { rows } = await db.query<{ likes: number; copies: number; views: number }>(
-      'SELECT likes, copies, views FROM prompt_stats WHERE prompt_id = $1',
-      [promptId],
-    )
-    return toSubmission(prompt, author, images, rows[0] ?? { likes: 0, copies: 0, views: 0 }, storage)
+    const stats = await statsOfPrompts(db, [promptId])
+    return toSubmission(prompt, author, images, stats.get(promptId) ?? NO_STATS, storage)
   }
 
   async function deleteFiles(keys: Array<{ full_key: string; thumb_key: string }>) {
@@ -226,21 +223,17 @@ export function createPromptService(deps: Deps) {
       const prompts = await listPromptsByAuthor(db, user.id)
       const ids = prompts.map((p) => p.id)
       const images = await imagesForPrompts(db, ids)
-      const { rows: stats } = await db.query<{ prompt_id: string; likes: number; copies: number; views: number }>(
-        'SELECT prompt_id, likes, copies, views FROM prompt_stats WHERE prompt_id = ANY($1::text[])',
-        [ids],
-      )
+      const stats = await statsOfPrompts(db, ids)
       const items = await Promise.all(
-        prompts.map((p) => {
-          const s = stats.find((row) => row.prompt_id === p.id)
-          return toSubmission(
+        prompts.map((p) =>
+          toSubmission(
             p,
             user,
             images.filter((i) => i.prompt_id === p.id),
-            { likes: s?.likes ?? 0, copies: s?.copies ?? 0, views: s?.views ?? 0 },
+            stats.get(p.id) ?? NO_STATS,
             storage,
-          )
-        }),
+          ),
+        ),
       )
       return { items }
     },

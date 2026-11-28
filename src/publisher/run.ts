@@ -4,7 +4,7 @@
  *   every run     add up the tallies → the two stats files; apply content changes from the outbox
  *   every 5 min   rankings: feeds and trending (also straight after any content change)
  *   hourly        a 24th of the "More like this" lists, the sitemap, clean-up
- *   daily         like counters re-checked against the likes table, yesterday's view marks cleared, the digest
+ *   daily         like counters re-checked against the likes table, yesterday's "already counted" marks cleared, the digest
  *   weekly        every prompt page rebuilt (in batches across runs), then files that shouldn't exist deleted
  *
  * Outbox events are deleted only after their files are written, so a run that fails halfway is redone by the
@@ -66,7 +66,7 @@ export type PublisherTask = 'ranking' | 'hourly' | 'daily' | 'rebuild'
 export interface PublisherResult {
   ran: boolean
   ms: number
-  /** Tally rows added up in this run. */
+  /** Events (likes, copies, impressions, uses, new visitors) added up in this run. */
   tallies: number
   visitors: number
   live: number
@@ -190,14 +190,14 @@ class Run {
       daily
         ? db.tx(
             async (q) => {
-              const result = await countTallies(q, now, PUBLISHER.tallyBatch)
+              const result = await countTallies(q, now)
               await reconcileLikes(q)
               if (await reconcileVisitors(q)) this.deps.log.warn('The Visitors total had drifted; re-derived it')
               return result
             },
             { isolation: 'repeatable read' },
           )
-        : countTallies(db, now, PUBLISHER.tallyBatch),
+        : countTallies(db, now),
     )
     const site = await this.step('live', () => refreshLive(db, now))
     this.writer = new FileWriter(db, this.storage, await this.step('load', () => loadPublishedFiles(db)), now)
@@ -267,8 +267,8 @@ class Run {
   async writeStats(visitors: number, live: number) {
     // Whoever reads the file is online, so Live is never shown as 0.
     await this.writer.json(FILE_PATHS.siteStats, { visitors, live: Math.max(1, live) }, CACHE.stats)
-    const prompts: Record<string, [number, number, number]> = {}
-    for (const s of await allPromptStats(this.db)) prompts[s.id] = [s.likes, s.copies, s.views]
+    const prompts: Record<string, [likes: number, copies: number, used: number, impressions: number]> = {}
+    for (const s of await allPromptStats(this.db)) prompts[s.id] = [s.likes, s.copies, s.used, s.impressions]
     await this.writer.json(FILE_PATHS.promptStats, { prompts }, CACHE.stats)
   }
 
@@ -434,7 +434,7 @@ class Run {
     const feedKeys = this.writer.keys().filter((key) => key.startsWith('data/feed/'))
 
     for (const sort of SORT_KEYS) {
-      const ordered = sortIds(inputs, sort, this.now)
+      const ordered = sortIds(inputs, sort)
       for (const type of TYPE_FILTERS) {
         const ids = type === 'all' ? ordered : ordered.filter((id) => typeOf.get(id) === type)
         const pages = Math.max(1, Math.ceil(ids.length / pageSize))

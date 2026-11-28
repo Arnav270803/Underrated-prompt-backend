@@ -1,6 +1,6 @@
 /**
- * Scale rehearsal: a database with 10,000 published prompts, 2,000 creators, likes, a month of daily history
- * and a large backlog of tally rows, then timed publisher runs.
+ * Scale rehearsal: a database with 10,000 published prompts, 2,000 creators, likes, a month of daily history and a
+ * large backlog of events (like and copy rows, batches of impressions and uses), then timed publisher runs.
  *
  *   npm run rehearse                                               PGlite in memory (indicative only)
  *   DB_MODE=postgres DATABASE_URL=postgres://... npm run rehearse    PostgreSQL (the real numbers)
@@ -113,8 +113,9 @@ try {
   })
   await timed('counters, likes and a month of history', async () => {
     await db.query(
-      `INSERT INTO prompt_stats (prompt_id, likes, copies, views)
-       SELECT id, (abs(hashtext(id)) % 60), (abs(hashtext(id || 'c')) % 30), (abs(hashtext(id || 'v')) % 3000)
+      `INSERT INTO prompt_stats (prompt_id, likes, copies, used, impressions)
+       SELECT id, (abs(hashtext(id)) % 60), (abs(hashtext(id || 'c')) % 30), (abs(hashtext(id || 'u')) % 3000),
+              (abs(hashtext(id || 'i')) % 30000)
        FROM prompts`,
     )
     await db.query(
@@ -122,16 +123,15 @@ try {
        SELECT s.prompt_id, gen_random_uuid(), true, now() FROM prompt_stats s, generate_series(1, s.likes)`,
     )
     await db.query(
-      `INSERT INTO prompt_stats_daily (prompt_id, day, likes, copies, views)
+      `INSERT INTO prompt_stats_daily (prompt_id, day, likes, copies, used, impressions)
        SELECT id, current_date - d, abs(hashtext(id || d)) % 5, abs(hashtext(id || d || 'c')) % 3,
-              abs(hashtext(id || d || 'v')) % 100
+              abs(hashtext(id || d || 'u')) % 100, abs(hashtext(id || d || 'i')) % 1000
        FROM prompts, generate_series(0, 29) d`,
     )
     await db.query(
-      `INSERT INTO prompt_stats_hourly (prompt_id, hour, likes, copies, views)
-       SELECT id, date_trunc('hour', now()) - h * interval '1 hour', abs(hashtext(id || h)) % 2, 0, 3
-       FROM prompts, generate_series(0, 23) h
-       WHERE abs(hashtext(id)) % 4 = 0`,
+      `INSERT INTO prompt_stats_hourly (prompt_id, hour, likes, copies, used, impressions)
+       SELECT id, date_trunc('hour', now()) - h * interval '1 hour', abs(hashtext(id || h)) % 2, 0, 3, 30
+       FROM prompts, generate_series(0, 23) h`,
     )
   })
   await timed(`${TALLIES} waiting tally rows`, async () => {
@@ -140,12 +140,24 @@ try {
       await db.query(
         `INSERT INTO tallies (prompt_id, kind, delta, created_at)
          SELECT lpad((1 + (g * 7919) % $2)::text, 10, 'P'),
-                (ARRAY['view', 'view', 'view', 'like', 'copy'])[1 + g % 5], 1, now() - (g % 60) * interval '1 second'
+                (ARRAY['like', 'copy'])[1 + g % 2], 1, now() - (g % 60) * interval '1 second'
          FROM generate_series(1, $1) g`,
         [Math.min(chunk, TALLIES - done), PROMPTS],
       )
     }
   })
+  /** `count` batches of 12 impressions (a screenful) each, and a batch of two uses for every third of them. */
+  const addBatches = (count: number) =>
+    db.query(
+      `INSERT INTO tally_batches (kind, prompt_ids, created_at)
+       SELECT CASE WHEN size = 2 THEN 'used' ELSE 'impression' END,
+              ARRAY(SELECT lpad((1 + (g * 7919 + i) % $2)::text, 10, 'P') FROM generate_series(1, size) i),
+              now() - (g % 60) * interval '1 second'
+       FROM generate_series(1, $1) g CROSS JOIN LATERAL unnest(CASE WHEN g % 3 = 0 THEN ARRAY[12, 2] ELSE ARRAY[12] END) AS size`,
+      [count, PROMPTS],
+    )
+  const BATCHES = Math.round(TALLIES / 40)
+  await timed(`${BATCHES} waiting batches of impressions, and their uses`, () => addBatches(BATCHES))
 
   console.log('\nPublisher runs')
   const report = (name: string, r: Awaited<ReturnType<typeof runPublisher>>) => {
@@ -175,13 +187,15 @@ try {
   }
   console.log(`  rest of the full build: ${batches} runs, ${(buildMs / 1000).toFixed(1)} s in total`)
 
-  // 3. A normal minute: ~200 requests a second of likes, copies and views (12,000 tallies), with a ranking pass.
+  // 3. A normal minute: ~200 requests a second. 4,000 likes and copies, 8,000 heartbeats with a screenful of
+  //    impressions each (and some uses), and a ranking pass.
   await db.query(
     `INSERT INTO tallies (prompt_id, kind, delta, created_at)
-     SELECT lpad((1 + (g * 104729) % $1)::text, 10, 'P'), (ARRAY['view', 'like', 'copy'])[1 + g % 3], 1, now()
-     FROM generate_series(1, 12000) g`,
+     SELECT lpad((1 + (g * 104729) % $1)::text, 10, 'P'), (ARRAY['like', 'copy'])[1 + g % 2], 1, now()
+     FROM generate_series(1, 4000) g`,
     [PROMPTS],
   )
+  await addBatches(8000)
   report('busy minute + rankings', await runPublisher(deps, { force: ['ranking'] }))
 
   // 4. A quiet minute: nothing new.

@@ -20,7 +20,8 @@ export const CONTENT_LIMITS = {
   linkLength: 300,
   reportNote: 500,
   moderationReason: 300,
-  viewedPerHeartbeat: 20,
+  /** Impressions and uses reported in one request, together. */
+  eventsPerBatch: 50,
 } as const
 
 /** Images arrive as two WebP files made in the browser: a card-size thumbnail and the full image. */

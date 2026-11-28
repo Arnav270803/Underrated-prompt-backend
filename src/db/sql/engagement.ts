@@ -1,6 +1,13 @@
+import { hash32 } from '../../core/hash'
 import type { Queryable } from '../types'
 
-export type TallyKind = 'like' | 'copy' | 'view' | 'visitor'
+export type TallyKind = 'like' | 'copy' | 'visitor'
+
+/** What one browser did: the prompts (by ID) whose cards it saw, and the ones it used. */
+export interface VisitorEvents {
+  seen: string[]
+  used: string[]
+}
 
 /**
  * Records a heartbeat unless this browser sent one less than `minGapSeconds` ago.
@@ -46,9 +53,10 @@ export async function markVisitorCounted(q: Queryable, visitorId: string): Promi
   await q.query('UPDATE visitors SET counted = true WHERE id = $1', [visitorId])
 }
 
-export async function isKnownVisitor(q: Queryable, visitorId: string): Promise<boolean> {
-  const { rowCount } = await q.query('SELECT 1 FROM visitors WHERE id = $1', [visitorId])
-  return rowCount > 0
+/** A browser the server has registered, and whether it counts; null if it never checked in. */
+export async function findVisitor(q: Queryable, visitorId: string): Promise<{ counted: boolean } | null> {
+  const { rows } = await q.query<{ counted: boolean }>('SELECT counted FROM visitors WHERE id = $1', [visitorId])
+  return rows[0] ?? null
 }
 
 export async function addTally(
@@ -66,27 +74,56 @@ export async function addTally(
   ])
 }
 
-/** Counts each prompt once per browser per day; only published prompts count. Returns how many were new. */
-export async function recordViews(
+/**
+ * Impressions and uses: each prompt once per browser per day per kind, published prompts only. One statement, one row
+ * per browser per day (what it was already counted for) and at most one waiting row per kind, however big the batch.
+ * A batch with nothing new in it writes nothing. The row is locked while it's updated, so two batches from one
+ * browser arriving together can't both count the same thing. Returns how many were new.
+ */
+export async function recordEvents(
   q: Queryable,
   day: string,
   visitorId: string,
-  promptIds: string[],
+  events: VisitorEvents,
   now: Date,
-): Promise<number> {
-  if (!promptIds.length) return 0
-  const { rowCount } = await q.query(
-    `WITH fresh AS (
-       INSERT INTO seen_today (day, kind, visitor_id, prompt_id)
-       SELECT $1::date, 'view', $2, p.id FROM prompts p WHERE p.id = ANY($3::text[]) AND p.status = 'published'
-       ON CONFLICT DO NOTHING
-       RETURNING prompt_id
+  maxPerDay: number,
+): Promise<{ seen: number; used: number }> {
+  const kinds = [...events.seen.map(() => 'impression'), ...events.used.map(() => 'used')]
+  const ids = [...events.seen, ...events.used]
+  const counted = { seen: 0, used: 0 }
+  if (!ids.length) return counted
+  const { rows } = await q.query<{ kind: 'impression' | 'used'; n: number }>(
+    `WITH sent AS (
+       SELECT DISTINCT e.kind, p.id, e.hash
+       FROM unnest($3::text[], $4::text[], $5::integer[]) AS e(kind, id, hash)
+       JOIN prompts p ON p.id = e.id AND p.status = 'published'
+     ),
+     before AS (
+       INSERT INTO counted_today AS c (day, visitor_id, seen, used)
+       SELECT $1::date, $2::uuid,
+              COALESCE(array_agg(hash) FILTER (WHERE kind = 'impression'), '{}'),
+              COALESCE(array_agg(hash) FILTER (WHERE kind = 'used'), '{}')
+       FROM sent
+       HAVING count(*) > 0
+       ON CONFLICT (day, visitor_id) DO UPDATE SET
+         seen = c.seen || ARRAY(SELECT h FROM unnest(EXCLUDED.seen) AS h WHERE h <> ALL (c.seen)),
+         used = c.used || ARRAY(SELECT h FROM unnest(EXCLUDED.used) AS h WHERE h <> ALL (c.used))
+       WHERE NOT (EXCLUDED.seen <@ c.seen AND EXCLUDED.used <@ c.used)
+         AND cardinality(c.seen) + cardinality(c.used) < $7::integer
+       RETURNING old.seen, old.used
+     ),
+     fresh AS (
+       SELECT s.kind, s.id
+       FROM sent s CROSS JOIN before b
+       WHERE s.hash <> ALL (COALESCE(CASE s.kind WHEN 'used' THEN b.used ELSE b.seen END, '{}'))
      )
-     INSERT INTO tallies (prompt_id, kind, delta, created_at)
-     SELECT prompt_id, 'view', 1, $4 FROM fresh`,
-    [day, visitorId, promptIds, now],
+     INSERT INTO tally_batches (kind, prompt_ids, created_at)
+     SELECT kind, array_agg(id ORDER BY id), $6 FROM fresh GROUP BY kind
+     RETURNING kind, cardinality(prompt_ids) AS n`,
+    [day, visitorId, kinds, ids, ids.map(hash32), now, maxPerDay],
   )
-  return rowCount
+  for (const row of rows) counted[row.kind === 'used' ? 'used' : 'seen'] = row.n
+  return counted
 }
 
 /** Counts a copy once per browser per prompt per day. Returns whether it counted. */

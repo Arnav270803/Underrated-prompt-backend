@@ -6,14 +6,15 @@
  *                                                   and SMOKE_ADMIN_TOKEN: ID tokens copied from the browser)
  *     [--api-url https://<id>.execute-api.us-east-1.amazonaws.com]   also check the raw API refuses direct calls
  *
- * It reads the public files, registers a browser, likes and copies, checks the admin API refuses anonymous
- * callers, then signs in, creates a profile, uploads an image, submits a prompt, checks it stays off every
+ * It reads the public files, registers a browser, reports an impression and a use (which must not count), likes and
+ * copies, checks the admin API refuses anonymous callers, then signs in, creates a profile, uploads an image, submits a prompt, checks it stays off every
  * public file and that the creator can't use the admin API, approves it, waits for the publisher, checks it's
  * live everywhere, likes it, checks the counter, and finally removes it again. A second prompt is rejected
  * without a reason and deleted by its creator.
  *
  * Its browser says it's the smoke test (TEST_CLIENT_TOKEN in its user agent): the server registers it, so the like
- * and copy routes can be tried, but never counts it as a visitor, as live, or in a prompt's views and copies.
+ * and copy routes can be tried, but never counts it as a visitor, as live, or in a prompt's impressions, uses and
+ * copies.
  */
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -38,8 +39,13 @@ function check(ok: boolean, label: string, detail?: unknown) {
   return ok
 }
 
-async function call(method: string, path: string, options: { body?: unknown; token?: string } = {}) {
-  const headers: Record<string, string> = { 'x-visitor-id': visitor, 'user-agent': UA }
+async function call(
+  method: string,
+  path: string,
+  options: { body?: unknown; token?: string; anonymous?: boolean } = {},
+) {
+  const headers: Record<string, string> = { 'user-agent': UA }
+  if (!options.anonymous) headers['x-visitor-id'] = visitor
   if (options.body !== undefined) headers['content-type'] = 'application/json'
   if (options.token) headers.authorization = `Bearer ${options.token}`
   const res = await fetch(`${base}${path}`, {
@@ -118,6 +124,12 @@ const allListed = await waitFor(
 )
 check(Boolean(allListed), 'All lists every live prompt')
 check(Array.isArray((await file('data/feed/trending/all/1.json'))?.items), 'trending feed file')
+// [likes, copies, used, impressions] for every live prompt.
+const counters = (await file('data/stats/prompts.json'))?.prompts as Record<string, number[]> | undefined
+check(
+  Object.values(counters ?? {}).every((row) => row.length === 4 && row.every((n) => Number.isInteger(n) && n >= 0)),
+  'counters file: likes, copies, used and impressions per prompt',
+)
 const first = feed?.items?.[0]
 if (first) check((await file(`data/p/${first.id}.json`))?.prompt?.id === first.id, 'prompt page file')
 // A new site has no prompts yet: its feeds exist, empty.
@@ -131,15 +143,34 @@ const visitorsNow = async () => {
   await call('POST', '/dev/publish')
   return (await file('data/stats/site.json'))?.visitors as number | undefined
 }
+// So must the counters of the prompt it says it saw and used.
+const countersNow = async () => (first ? (await file('data/stats/prompts.json'))?.prompts?.[first.id] : undefined)
 const visitorsBefore = local ? await visitorsNow() : undefined
-const beat = await call('POST', '/api/presence', { body: { viewed: first ? [first.id] : [] } })
-check(beat.status === 200 && typeof beat.json?.next === 'number', 'heartbeat', beat)
+const countersBefore = local ? await countersNow() : undefined
+const did = first ? { seen: [first.id], used: [first.id] } : {}
+const beat = await call('POST', '/api/presence', { body: did })
+check(beat.status === 200 && typeof beat.json?.next === 'number', 'heartbeat with an impression and a use', beat)
+// What a closing page sends (a beacon): no header, the browser's ID in the body, no reply.
+const beacon = await call('POST', '/api/presence', {
+  anonymous: true,
+  body: { ...did, visitorId: visitor, leaving: true },
+})
+check(beacon.status === 204, 'beacon from a closing page', beacon)
+const tooMany = Array.from({ length: 51 }, (_, i) => `A${String(i).padStart(9, '0')}`)
+const refused = await call('POST', '/api/presence', { body: { seen: tooMany } })
+check(refused.status === 400, 'a batch of more than 50 is refused', refused.status)
 if (local) {
   const visitorsAfter = await visitorsNow()
   check(visitorsAfter === visitorsBefore, 'the smoke test is not counted as a visitor', {
     visitorsBefore,
     visitorsAfter,
   })
+  const countersAfter = await countersNow()
+  check(
+    JSON.stringify(countersAfter) === JSON.stringify(countersBefore),
+    "the smoke test's impression and use are not counted",
+    { countersBefore, countersAfter },
+  )
 }
 if (first) {
   check((await call('PUT', `/api/prompts/${first.id}/like`)).json?.liked === true, 'like')

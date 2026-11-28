@@ -22,7 +22,7 @@ export type TypeFilter = (typeof TYPE_FILTERS)[number]
 
 /**
  * Every sort lists every live prompt in its scope (all, or one type); a sort only changes the order.
- * `popular` is the default list: most viewed, liked and copied first (src/core/ranking.ts).
+ * `popular` is the default list: most seen, used and liked first (src/core/ranking.ts).
  */
 export const SORT_KEYS = ['popular', 'trending', 'underrated', 'copied', 'top', 'new'] as const
 export type SortKey = (typeof SORT_KEYS)[number]

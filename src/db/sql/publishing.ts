@@ -1,6 +1,6 @@
 import type { PromptType } from '../../contract/catalog'
 import type { ImageFormat } from '../../core/image'
-import { heartbeatInterval, PRESENCE, RANKING } from '../../core/limits'
+import { heartbeatInterval, PRESENCE, PUBLISHER, RANKING } from '../../core/limits'
 import type { RankInput } from '../../core/ranking'
 import type { RelatedItem } from '../../core/related'
 import { utcDay } from '../../core/time'
@@ -9,69 +9,80 @@ import type { Queryable } from '../types'
 /* ---------------------------------------------------------------- counting */
 
 /**
- * Adds up waiting tallies (oldest first, at most `limit`) into the counters, the hourly and daily tables
- * and the visitor total, and deletes them, all in one statement. Exactly the rows that were deleted get
- * counted, even while new likes keep arriving. The limit keeps each run short after an outage; the rest is
- * counted by the next runs.
+ * Adds up what is waiting, oldest first (tally rows, and batches of impressions and uses), into the counters, the
+ * hourly and daily tables and the visitor total, and deletes it, all in one statement. Exactly the rows that were
+ * deleted get counted, even while new ones keep arriving. The events are summed once, per prompt and hour; days and
+ * totals come from those sums. The limits keep each run short after an outage; the next runs count the rest.
+ * Returns how many events were counted.
  */
 export async function countTallies(
   q: Queryable,
   now: Date,
-  limit = 250_000,
+  limits: { tallies: number; batches: number } = { tallies: PUBLISHER.tallyBatch, batches: PUBLISHER.tallyBatches },
 ): Promise<{ tallies: number; prompts: number }> {
   const { rows } = await q.query<{ tallies: number; prompts: number }>(
     `WITH moved AS (
        DELETE FROM tallies WHERE id IN (SELECT id FROM tallies ORDER BY id LIMIT $2)
        RETURNING prompt_id, kind, delta, created_at
      ),
-     live_moved AS (
-       SELECT m.* FROM moved m JOIN prompts p ON p.id = m.prompt_id
+     moved_batches AS (
+       DELETE FROM tally_batches WHERE id IN (SELECT id FROM tally_batches ORDER BY id LIMIT $3)
+       RETURNING prompt_ids, kind, created_at
+     ),
+     -- A 'view' is what the code before migration 0004 called a use; it may still write some while a deploy is on.
+     events AS (
+       SELECT prompt_id, CASE kind WHEN 'view' THEN 'used' ELSE kind END AS kind, delta::int AS delta, created_at
+       FROM moved WHERE prompt_id IS NOT NULL
+       UNION ALL
+       SELECT b.prompt_id, m.kind, 1, m.created_at FROM moved_batches m CROSS JOIN LATERAL unnest(m.prompt_ids) AS b(prompt_id)
+     ),
+     by_hour AS (
+       SELECT e.prompt_id, date_trunc('hour', e.created_at) AS hour,
+              COALESCE(sum(e.delta) FILTER (WHERE e.kind = 'like'), 0) AS likes,
+              COALESCE(sum(e.delta) FILTER (WHERE e.kind = 'copy'), 0) AS copies,
+              COALESCE(sum(e.delta) FILTER (WHERE e.kind = 'impression'), 0) AS impressions,
+              COALESCE(sum(e.delta) FILTER (WHERE e.kind = 'used'), 0) AS used
+       FROM events e JOIN prompts p ON p.id = e.prompt_id
+       GROUP BY 1, 2
      ),
      hourly AS (
-       INSERT INTO prompt_stats_hourly (prompt_id, hour, likes, copies, views)
-       SELECT prompt_id, date_trunc('hour', created_at),
-              COALESCE(sum(delta) FILTER (WHERE kind = 'like'), 0),
-              COALESCE(sum(delta) FILTER (WHERE kind = 'copy'), 0),
-              COALESCE(sum(delta) FILTER (WHERE kind = 'view'), 0)
-       FROM live_moved GROUP BY 1, 2
+       INSERT INTO prompt_stats_hourly (prompt_id, hour, likes, copies, impressions, used)
+       SELECT prompt_id, hour, likes, copies, impressions, used FROM by_hour
        ON CONFLICT (prompt_id, hour) DO UPDATE SET
          likes = prompt_stats_hourly.likes + EXCLUDED.likes,
          copies = prompt_stats_hourly.copies + EXCLUDED.copies,
-         views = prompt_stats_hourly.views + EXCLUDED.views
+         impressions = prompt_stats_hourly.impressions + EXCLUDED.impressions,
+         used = prompt_stats_hourly.used + EXCLUDED.used
      ),
      daily AS (
-       INSERT INTO prompt_stats_daily (prompt_id, day, likes, copies, views)
-       SELECT prompt_id, (created_at AT TIME ZONE 'UTC')::date,
-              COALESCE(sum(delta) FILTER (WHERE kind = 'like'), 0),
-              COALESCE(sum(delta) FILTER (WHERE kind = 'copy'), 0),
-              COALESCE(sum(delta) FILTER (WHERE kind = 'view'), 0)
-       FROM live_moved GROUP BY 1, 2
+       INSERT INTO prompt_stats_daily (prompt_id, day, likes, copies, impressions, used)
+       SELECT prompt_id, (hour AT TIME ZONE 'UTC')::date, sum(likes), sum(copies), sum(impressions), sum(used)
+       FROM by_hour GROUP BY 1, 2
        ON CONFLICT (prompt_id, day) DO UPDATE SET
          likes = prompt_stats_daily.likes + EXCLUDED.likes,
          copies = prompt_stats_daily.copies + EXCLUDED.copies,
-         views = prompt_stats_daily.views + EXCLUDED.views
+         impressions = prompt_stats_daily.impressions + EXCLUDED.impressions,
+         used = prompt_stats_daily.used + EXCLUDED.used
      ),
      site AS (
        UPDATE site_stats SET visitors = visitors + (SELECT count(*) FROM moved WHERE kind = 'visitor' AND delta > 0)
        WHERE id = 1
      ),
      totals AS (
-       INSERT INTO prompt_stats (prompt_id, likes, copies, views, updated_at)
-       SELECT prompt_id,
-              COALESCE(sum(delta) FILTER (WHERE kind = 'like'), 0),
-              COALESCE(sum(delta) FILTER (WHERE kind = 'copy'), 0),
-              COALESCE(sum(delta) FILTER (WHERE kind = 'view'), 0),
-              $1
-       FROM live_moved GROUP BY 1
+       INSERT INTO prompt_stats (prompt_id, likes, copies, impressions, used, updated_at)
+       SELECT prompt_id, sum(likes), sum(copies), sum(impressions), sum(used), $1 FROM by_hour GROUP BY 1
        ON CONFLICT (prompt_id) DO UPDATE SET
          likes = GREATEST(prompt_stats.likes + EXCLUDED.likes, 0),
          copies = GREATEST(prompt_stats.copies + EXCLUDED.copies, 0),
-         views = GREATEST(prompt_stats.views + EXCLUDED.views, 0),
+         impressions = prompt_stats.impressions + EXCLUDED.impressions,
+         used = prompt_stats.used + EXCLUDED.used,
          updated_at = EXCLUDED.updated_at
        RETURNING 1
      )
-     SELECT (SELECT count(*) FROM moved)::int AS tallies, (SELECT count(*) FROM totals)::int AS prompts`,
-    [now, limit],
+     SELECT ((SELECT count(*) FROM moved) + (SELECT COALESCE(sum(cardinality(prompt_ids)), 0) FROM moved_batches))::int
+              AS tallies,
+            (SELECT count(*) FROM totals)::int AS prompts`,
+    [now, limits.tallies, limits.batches],
   )
   return rows[0] ?? { tallies: 0, prompts: 0 }
 }
@@ -188,6 +199,7 @@ export async function deleteOutboxEvents(q: Queryable, ids: string[]): Promise<v
 
 /* ---------------------------------------------------------------- ranking inputs */
 
+/** What the lists are ordered by. Points are impressions + 50 × used (core/ranking.ts), here per time window. */
 export async function rankInputs(q: Queryable, now: Date): Promise<RankInput[]> {
   const { rows } = await q.query<{
     id: string
@@ -195,38 +207,40 @@ export async function rankInputs(q: Queryable, now: Date): Promise<RankInput[]> 
     published_at: Date
     likes: number
     copies: number
-    views: number
+    used: number
+    impressions: number
     recent: number
     day: number
     week: number
     month: number
   }>(
     `SELECT p.id, p.type, p.published_at,
-            COALESCE(s.likes, 0) AS likes, COALESCE(s.copies, 0) AS copies, COALESCE(s.views, 0) AS views,
+            COALESCE(s.likes, 0) AS likes, COALESCE(s.copies, 0) AS copies,
+            COALESCE(s.used, 0) AS used, COALESCE(s.impressions, 0) AS impressions,
             COALESCE(d.recent, 0)::float8 AS recent,
-            COALESCE(h.day, 0)::int AS day,
-            COALESCE(d.week, 0)::int AS week,
-            COALESCE(d.month, 0)::int AS month
+            COALESCE(h.day, 0)::float8 AS day,
+            COALESCE(d.week, 0)::float8 AS week,
+            COALESCE(d.month, 0)::float8 AS month
      FROM prompts p
      LEFT JOIN prompt_stats s ON s.prompt_id = p.id
      LEFT JOIN (
        SELECT prompt_id,
-              sum((likes + $3 * copies) * power($4::float8, ($1::date - day)))
+              sum((impressions + $3::bigint * used) * power($4::float8, ($1::date - day)))
                 FILTER (WHERE day > $1::date - $5::int) AS recent,
-              sum(likes + $3 * copies) FILTER (WHERE day > $1::date - 7) AS week,
-              sum(likes + $3 * copies) AS month
+              sum(impressions + $3::bigint * used) FILTER (WHERE day > $1::date - 7) AS week,
+              sum(impressions + $3::bigint * used) AS month
        FROM prompt_stats_daily
        WHERE day > $1::date - 30
        GROUP BY prompt_id
      ) d ON d.prompt_id = p.id
      LEFT JOIN (
-       SELECT prompt_id, sum(likes + $3 * copies) AS day
+       SELECT prompt_id, sum(impressions + $3::bigint * used) AS day
        FROM prompt_stats_hourly
        WHERE hour > $2::timestamptz - interval '24 hours'
        GROUP BY prompt_id
      ) h ON h.prompt_id = p.id
      WHERE p.status = 'published' AND p.live_at IS NOT NULL`,
-    [utcDay(now), now, RANKING.copyWeight, RANKING.trendingDayDecay, RANKING.trendingDays],
+    [utcDay(now), now, RANKING.usedWeight, RANKING.trendingDayDecay, RANKING.trendingDays],
   )
   return rows.map((r) => ({
     id: r.id,
@@ -234,24 +248,42 @@ export async function rankInputs(q: Queryable, now: Date): Promise<RankInput[]> 
     publishedAt: r.published_at,
     likes: r.likes,
     copies: r.copies,
-    views: r.views,
-    recent: r.recent,
+    used: r.used,
+    impressions: r.impressions,
+    // Rounded, so two prompts with the same points tie (the newer one goes first), whatever order they were added up in.
+    recent: Math.round(r.recent * 1e6) / 1e6,
     day: r.day,
     week: r.week,
     month: r.month,
   }))
 }
 
-export async function allPromptStats(
-  q: Queryable,
-): Promise<Array<{ id: string; likes: number; copies: number; views: number }>> {
-  const { rows } = await q.query<{ id: string; likes: number; copies: number; views: number }>(
-    `SELECT p.id, COALESCE(s.likes, 0) AS likes, COALESCE(s.copies, 0) AS copies, COALESCE(s.views, 0) AS views
+export interface PromptStatsRow {
+  likes: number
+  copies: number
+  impressions: number
+  used: number
+}
+
+export async function allPromptStats(q: Queryable): Promise<Array<PromptStatsRow & { id: string }>> {
+  const { rows } = await q.query<PromptStatsRow & { id: string }>(
+    `SELECT p.id, COALESCE(s.likes, 0) AS likes, COALESCE(s.copies, 0) AS copies,
+            COALESCE(s.impressions, 0) AS impressions, COALESCE(s.used, 0) AS used
      FROM prompts p LEFT JOIN prompt_stats s ON s.prompt_id = p.id
      WHERE p.status = 'published' AND p.live_at IS NOT NULL
      ORDER BY p.id`,
   )
   return rows
+}
+
+/** The counters of these prompts (those that have any), by prompt ID. */
+export async function statsOfPrompts(q: Queryable, ids: string[]): Promise<Map<string, PromptStatsRow>> {
+  if (!ids.length) return new Map()
+  const { rows } = await q.query<PromptStatsRow & { prompt_id: string }>(
+    'SELECT prompt_id, likes, copies, impressions, used FROM prompt_stats WHERE prompt_id = ANY($1::text[])',
+    [ids],
+  )
+  return new Map(rows.map(({ prompt_id, ...stats }) => [prompt_id, stats]))
 }
 
 /* ---------------------------------------------------------------- related prompts */
@@ -479,9 +511,11 @@ export async function retireStaleUploads(
   return rows
 }
 
+/** "Already counted" marks of earlier days: impressions and uses, and copies. Returns how many rows went. */
 export async function deleteSeenBefore(q: Queryable, day: string): Promise<number> {
-  const { rowCount } = await q.query('DELETE FROM seen_today WHERE day < $1::date', [day])
-  return rowCount
+  const counted = await q.query('DELETE FROM counted_today WHERE day < $1::date', [day])
+  const copies = await q.query('DELETE FROM seen_today WHERE day < $1::date', [day])
+  return counted.rowCount + copies.rowCount
 }
 
 export async function deleteHourlyBefore(q: Queryable, before: Date): Promise<number> {

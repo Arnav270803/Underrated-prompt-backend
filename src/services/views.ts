@@ -1,7 +1,7 @@
 /** Turns database rows into the shapes the API returns and the publisher writes. */
 import type { PromptType } from '../contract/catalog'
 import { FILE_PATHS } from '../contract/files'
-import type { Card, Profile, PromptDetail, PublicImage, Submission } from '../contract/schemas'
+import type { Card, Profile, PromptDetail, PublicImage, Stats, Submission } from '../contract/schemas'
 import { IMAGE_FORMATS, type ImageFormat } from '../core/image'
 import { UPLOADS } from '../core/limits'
 import { toIso } from '../core/time'
@@ -12,6 +12,9 @@ import type { UserRow } from '../db/sql/users'
 import type { Storage } from '../storage/types'
 
 const optional = (value: string | null | undefined) => (value ? value : undefined)
+
+/** A prompt nobody has seen, used, liked or copied yet. */
+export const NO_STATS: Stats = { likes: 0, copies: 0, impressions: 0, used: 0 }
 
 export function toProfile(user: Pick<UserRow, 'handle' | 'display_name' | 'bio' | 'links' | 'created_at'>): Profile {
   return {
@@ -74,7 +77,7 @@ export async function toSubmission(
   prompt: PromptRow,
   author: Pick<UserRow, 'handle' | 'display_name'>,
   images: ImageRow[],
-  stats: { likes: number; copies: number; views: number },
+  stats: Stats,
   storage: Storage,
 ): Promise<Submission> {
   const isPublic = prompt.status === 'published'

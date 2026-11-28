@@ -1,17 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { SORT_KEYS } from '../src/contract/catalog'
+import { SORT_KEYS, TREND_WINDOWS } from '../src/contract/catalog'
+import { hash32 } from '../src/core/hash'
 import { randomId } from '../src/core/ids'
 import { readImageInfo, readJpegInfo } from '../src/core/image'
 import { clientIp, ipHash, isTestClient, looksLikeBot } from '../src/core/ip'
 import { heartbeatInterval } from '../src/core/limits'
-import {
-  popularityScore,
-  type RankInput,
-  sortIds,
-  trendingScore,
-  underratedOrder,
-  windowOrder,
-} from '../src/core/ranking'
+import { points, popularityScore, type RankInput, sortIds, underratedOrder, windowOrder } from '../src/core/ranking'
 import { readWebpInfo } from '../src/core/webp'
 import { jpegBytes, webpBytes } from './helpers/images'
 
@@ -19,6 +13,18 @@ describe('ids', () => {
   it('uses only letters and digits, at the requested length', () => {
     for (let i = 0; i < 200; i++) expect(randomId(10)).toMatch(/^[0-9A-Za-z]{10}$/)
     expect(new Set(Array.from({ length: 500 }, () => randomId(10))).size).toBe(500)
+  })
+})
+
+describe('hash32', () => {
+  it('is FNV-1a, as a signed 32-bit number (a PostgreSQL integer)', () => {
+    expect(hash32('')).toBe(0x811c9dc5 | 0)
+    expect(hash32('a')).toBe(0xe40c292c | 0)
+    expect(hash32('foobar')).toBe(0xbf9cf968 | 0)
+    const hashes = Array.from({ length: 5000 }, () => hash32(randomId(10)))
+    expect(hashes.every((h) => Number.isInteger(h) && h >= -(2 ** 31) && h < 2 ** 31)).toBe(true)
+    // Random IDs almost never share one (a pair among 5,000 of them: 1 in 340).
+    expect(new Set(hashes).size).toBeGreaterThan(4995)
   })
 })
 
@@ -116,14 +122,14 @@ describe('jpeg header', () => {
 })
 
 describe('ranking', () => {
-  const now = new Date('2026-11-14T12:00:00Z')
   const input = (id: string, over: Partial<RankInput>): RankInput => ({
     id,
     type: 'image',
     publishedAt: new Date('2026-11-01T00:00:00Z'),
     likes: 0,
     copies: 0,
-    views: 0,
+    used: 0,
+    impressions: 0,
     recent: 0,
     day: 0,
     week: 0,
@@ -131,62 +137,93 @@ describe('ranking', () => {
     ...over,
   })
 
-  it('gives brand-new prompts a boost that fades', () => {
-    const fresh = input('a', { publishedAt: new Date('2026-11-14T11:00:00Z') })
-    const old = input('b', {})
-    expect(trendingScore(fresh, now)).toBeGreaterThan(20)
-    expect(trendingScore(old, now)).toBeLessThan(0.001)
+  it('points: an impression is worth 1, a use 50', () => {
+    expect(points(0, 0)).toBe(0)
+    expect(points(49, 0)).toBeLessThan(points(0, 1))
+    expect(points(50, 0)).toBe(points(0, 1))
+    expect(points(51, 0)).toBeGreaterThan(points(0, 1))
+    expect(points(120, 3)).toBe(270)
   })
 
-  it('orders each sort, with stable tie-breaks', () => {
+  it('trending: most points lately first; newer first on a tie, then by ID', () => {
     const list = [
-      input('a', { likes: 10, copies: 1, recent: 5 }),
-      input('b', { likes: 2, copies: 30, recent: 50 }),
-      input('c', { likes: 50, copies: 0, recent: 1, publishedAt: new Date('2026-11-10T00:00:00Z') }),
+      input('seen49', { recent: points(49, 0) }),
+      input('used1', { recent: points(0, 1) }),
+      input('seen51', { recent: points(51, 0) }),
+      input('seen50', { recent: points(50, 0), publishedAt: new Date('2026-11-02T00:00:00Z') }), // ties with used1, newer
+      input('quietB', {}),
+      input('quietA', {}), // a full tie with quietB
+      input('brandNew', { publishedAt: new Date('2026-11-14T11:59:00Z') }), // no points yet: first of those without
     ]
-    expect(sortIds(list, 'top', now)).toEqual(['c', 'a', 'b'])
-    expect(sortIds(list, 'copied', now)).toEqual(['b', 'a', 'c'])
-    expect(sortIds(list, 'trending', now)[0]).toBe('b')
-    expect(sortIds(list, 'new', now)[0]).toBe('c')
-    // Popular: views + 3 × likes + 6 × copies → a 36, b 186, c 150.
-    expect(sortIds(list, 'popular', now)).toEqual(['b', 'c', 'a'])
+    const expected = ['seen51', 'seen50', 'used1', 'seen49', 'brandNew', 'quietA', 'quietB']
+    expect(sortIds(list, 'trending')).toEqual(expected)
+    expect(sortIds([...list].reverse(), 'trending')).toEqual(expected)
+    // All-time totals, likes and copies don't matter here.
+    expect(
+      sortIds(
+        [input('loved', { likes: 900, copies: 900, used: 900, recent: 1 }), input('now', { recent: 2 })],
+        'trending',
+      ),
+    ).toEqual(['now', 'loved'])
+  })
+
+  it('the Trending page: points inside the window, all points for all time; same ties', () => {
+    const list = [
+      input('a', { day: 1, week: 100, month: 5, impressions: 49, used: 0 }),
+      input('b', { day: 9, week: 10, month: 5, impressions: 0, used: 1 }),
+      input('c', { day: 9, week: 10, month: 5, impressions: 50, publishedAt: new Date('2026-11-05T00:00:00Z') }),
+    ]
+    expect(windowOrder(list, 'day', 15)).toEqual(['c', 'b', 'a'])
+    expect(windowOrder(list, 'week', 15)).toEqual(['a', 'c', 'b'])
+    expect(windowOrder(list, 'month', 15)).toEqual(['c', 'a', 'b'])
+    expect(windowOrder(list, 'all', 15)).toEqual(['c', 'b', 'a'])
+    for (const window of TREND_WINDOWS) expect(windowOrder(list, window, 2)).toHaveLength(2)
+  })
+
+  it('orders the other sorts, with stable tie-breaks', () => {
+    const list = [
+      input('a', { likes: 10, copies: 1 }),
+      input('b', { likes: 2, copies: 30 }),
+      input('c', { likes: 50, copies: 0, publishedAt: new Date('2026-11-10T00:00:00Z') }),
+    ]
+    expect(sortIds(list, 'top')).toEqual(['c', 'a', 'b'])
+    expect(sortIds(list, 'copied')).toEqual(['b', 'a', 'c'])
+    expect(sortIds(list, 'new')).toEqual(['c', 'a', 'b'])
   })
 
   it('every sort keeps every prompt; only the order differs', () => {
     const list = [
-      input('a', { views: 10_000, likes: 900, copies: 300 }),
-      input('b', { views: 3, likes: 1 }),
-      input('c', { views: 0 }),
-      input('d', { views: 5_000, likes: 10 }),
+      input('a', { impressions: 10_000, used: 900, likes: 900, copies: 300 }),
+      input('b', { impressions: 3, likes: 1 }),
+      input('c', {}),
+      input('d', { used: 5_000, likes: 10 }),
     ]
-    for (const sort of SORT_KEYS) expect([...sortIds(list, sort, now)].sort(), sort).toEqual(['a', 'b', 'c', 'd'])
+    for (const sort of SORT_KEYS) expect([...sortIds(list, sort)].sort(), sort).toEqual(['a', 'b', 'c', 'd'])
   })
 
-  it('popular: views + 3 × likes + 6 × copies, all time; newer first on a tie', () => {
-    expect(popularityScore({ views: 10, likes: 2, copies: 1 })).toBe(10 + 6 + 6)
+  it('popular: all-time points + 150 × likes, newer first on a tie; a copy, being a use, is not added again', () => {
+    expect(popularityScore({ impressions: 10, used: 2, likes: 1 })).toBe(10 + 100 + 150)
     const list = [
-      input('viewed', { views: 6 }), // 6
-      input('liked', { likes: 2 }), // 6, newer than "viewed": first of the two
-      input('copied', { copies: 1, views: 1 }), // 7
+      input('used3', { used: 3 }), // 150
+      input('liked', { likes: 1, publishedAt: new Date('2026-11-02T00:00:00Z') }), // 150, newer: first of the two
+      input('seen', { impressions: 151 }), // 151
+      input('copied', { used: 1, copies: 1 }), // 50: the copy is that use
+      input('opened', { used: 1, publishedAt: new Date('2026-11-02T00:00:00Z') }), // 50, newer
       input('old', { publishedAt: new Date('2026-10-01T00:00:00Z') }), // 0
       input('new', { publishedAt: new Date('2026-11-13T00:00:00Z') }), // 0, newer: before "old"
     ]
-    list[1]!.publishedAt = new Date('2026-11-02T00:00:00Z')
-    expect(sortIds(list, 'popular', now)).toEqual(['copied', 'liked', 'viewed', 'new', 'old'])
+    expect(sortIds(list, 'popular')).toEqual(['seen', 'liked', 'used3', 'opened', 'copied', 'new', 'old'])
     // Recent activity doesn't matter here, only the totals (that's Trending's job).
-    expect(sortIds([input('x', { views: 1, recent: 999 }), input('y', { views: 2 })], 'popular', now)).toEqual([
-      'y',
-      'x',
-    ])
+    expect(sortIds([input('x', { used: 1, recent: 999 }), input('y', { used: 2 })], 'popular')).toEqual(['y', 'x'])
   })
 
-  it('underrated: best rate among below-median views first, one lucky like is not enough; the rest follow', () => {
+  it('underrated: best rate among the less-seen half first, one lucky like is not enough; the rest follow', () => {
     const list = [
-      input('popular', { views: 10_000, likes: 900, copies: 300 }),
-      input('gem', { views: 100, likes: 40, copies: 30 }),
-      input('lucky', { views: 1, likes: 1 }),
-      input('meh', { views: 5_000, likes: 10 }),
-      input('quiet', { views: 50, likes: 0 }),
+      input('popular', { impressions: 10_000, likes: 900, copies: 300 }),
+      input('gem', { impressions: 100, likes: 40, copies: 30 }),
+      input('lucky', { impressions: 1, likes: 1 }),
+      input('meh', { impressions: 5_000, likes: 10 }),
+      input('quiet', { impressions: 50, likes: 0 }),
     ]
     const order = underratedOrder(list)
     expect(order[0]).toBe('gem')
@@ -196,9 +233,12 @@ describe('ranking', () => {
     expect(order.slice(3).sort()).toEqual(['meh', 'popular'])
   })
 
-  it('trending windows use what happened inside the window', () => {
-    const list = [input('a', { day: 1, week: 100 }), input('b', { day: 9, week: 10 })]
-    expect(windowOrder(list, 'day', 15)).toEqual(['b', 'a'])
-    expect(windowOrder(list, 'week', 15)).toEqual(['a', 'b'])
+  it('underrated: whoever used a prompt saw it, even where impressions are missing (links, older history)', () => {
+    const list = [
+      input('linked', { impressions: 0, used: 5_000, likes: 10 }), // opened from links: much seen
+      input('gem', { impressions: 100, used: 20, likes: 30 }),
+      input('quiet', { impressions: 100, used: 1 }),
+    ]
+    expect(underratedOrder(list)).toEqual(['gem', 'quiet', 'linked'])
   })
 })

@@ -22,10 +22,6 @@ export function endOfUtcDay(date: Date): Date {
   return addMs(startOfUtcDay(date), DAY)
 }
 
-export function hoursBetween(from: Date, to: Date): number {
-  return Math.max(0, (to.getTime() - from.getTime()) / HOUR)
-}
-
 export function toIso(value: Date | string): string {
   return (value instanceof Date ? value : new Date(value)).toISOString()
 }

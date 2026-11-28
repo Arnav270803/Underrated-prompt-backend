@@ -5,15 +5,15 @@ import { createPostgresDb } from '../../src/db/postgres'
 import type { Db } from '../../src/db/types'
 
 /**
- * A fresh, migrated database for one test file.
+ * A fresh, migrated database for one test file (`dir`: with these migrations instead of all of them).
  *  - Default: PGlite in memory (nothing to install).
  *  - With TEST_DATABASE_URL set: a real PostgreSQL server, in a throwaway schema that is dropped afterwards.
  */
-export async function createTestDb(): Promise<Db> {
+export async function createTestDb(options: { dir?: string } = {}): Promise<Db> {
   const url = process.env.TEST_DATABASE_URL
   if (!url) {
     const db = await createPgliteDb()
-    await migrate(db, { local: true })
+    await migrate(db, { local: true, dir: options.dir })
     return db
   }
 
@@ -23,7 +23,7 @@ export async function createTestDb(): Promise<Db> {
   await setup.close()
 
   const db = createPostgresDb({ connectionString: url, max: 20, searchPath: `${schema},public` })
-  await migrate(db)
+  await migrate(db, { dir: options.dir })
   return {
     ...db,
     async close() {
