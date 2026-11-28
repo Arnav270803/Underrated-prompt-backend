@@ -432,7 +432,7 @@ Numbered SQL files in `migrations/`, applied in order by a small runner (`src/db
 
 ## 8. Frontend details
 
-**Routes:** `/` (Prompts: All or one type, Popular by default; `?type=` and `?sort=` choose) · `/trending` · `/find` (the finder's results; `?make=`, `?ai=` and `?want=` hold the answers) · `/p/:slug` · `/u/:handle` · `/skills` · `/saved` · `/profile` · `/share` · `/admin` · `/auth/callback`
+**Routes:** `/` (Prompts: All or one type, Popular by default; `?type=` and `?sort=` choose, and the finder's `?make=`, `?tool=`, `?time=` filter) · `/trending` · `/find` (opens the finder) · `/p/:slug` · `/u/:handle` · `/skills` · `/saved` · `/profile` · `/share` · `/admin` · `/auth/callback`
 
 **Performance budget**
 
@@ -441,11 +441,10 @@ Numbered SQL files in `migrations/`, applied in order by a small runner (`src/db
 - One font file at most (or the system font stack), and an SVG favicon.
 - Example images are WebP made in the browser in two sizes (card and full); grids load the card size. Avatars are generated from the handle, which avoids hotlinking Google profile photos.
 
-**In the browser only: the prompt finder and Your taste** (2026-11-29). Both read files the publisher already writes, and neither sends or stores anything: no endpoint, no table, no new storage key, no sign-in.
+**In the browser only: the prompt finder and Your taste** (2026-11-29). Neither sends anything or needs sign-in: no endpoint, no table, no new file.
 
-- **Finder** ("Not sure what you need?" in the top bar): what to make, which AI, what matters most. Answers are matched against the search index (`src/lib/finder.ts` in the frontend). Popular, Underrated and New are ranked by the rules of §5, with the same constants as `src/core/limits.ts`: change them in both places. "Surprise me" picks from the first page of the Underrated list, leaving out what the browser has saved, liked or copied. The open finder is a history entry, so Back closes it.
-- **Your taste** (on Saved): the browser's saved, liked and copied lists (`up:saved`, `up:liked`, `up:copied`) joined with the search index: a copy weighs 3, a save 2, a like 1 (`src/lib/taste.ts`). It shows at three prompts, or all of them on a smaller site. The share image is drawn on a canvas and never uploaded; its picture is generated from the numbers, never from a creator's images.
-- Cost: one read of the search index (CDN, cached for 5 minutes) when someone opens either. When the index is split (§15), both follow search.
+- **Finder** (the "Not sure what you need?" chip in the filter row; a sheet on phones): what to make, which tool, how much time. The result is the Prompts grid, filtered: the same feed files in the same order, so every sort still works (`src/lib/finder.ts` in the frontend). One category reads that category's own feed; two (image or video) filter All. It looks through at most 10 pages by itself, then asks. The tools on offer are the ones the published prompts of that kind name (up to 5 feed pages of each). Time is the length and the blanks: 20 characters a second plus 20 seconds a blank; up to 45 s is Quick, up to 2 min Medium, more is Deep. The answers are in the address (`/?make=image&tool=midjourney&time=quick`), next to `type`, `sort` and `q`, so a result can be shared; `/find` is a link that opens the finder. "Surprise me" picks from the first page of the Underrated feed, leaving out what the browser already knows. The open finder is a history entry, so Back closes it.
+- **Your taste** (on Saved) reads nothing from the network. When a prompt is saved, liked, copied, opened or opened in a tool, the browser notes its category, tools and tags (`up:taste`, the latest 300, never sent). A copy or use weighs 6, a save 4, a like 2, an opened page 1 (`src/lib/taste.ts`). The type is Explorer with 4 or more categories and none above 40%, otherwise Maker (copies and uses) or Collector (saves). The share image is drawn on a canvas and never uploaded; its picture comes from the numbers, never from a creator's images.
 
 **Theme.** "Ember": a warm near-black ramp under the brand orange. The tokens are in the frontend's `src/index.css`. Its `npm test` computes every text colour's contrast (WCAG AA, 4.5:1) on every surface it's used on, and keeps the ember glow to the active nav item and the Share button.
 
