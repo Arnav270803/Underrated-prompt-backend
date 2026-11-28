@@ -99,7 +99,7 @@ The usual design (every page view calls an API that queries a database) puts the
 | Edge logic | CloudFront Functions | SPA routing and link-preview pages; included in the plan |
 | API | API Gateway HTTP API with a JWT authorizer | bad or missing tokens are rejected before any Lambda runs; built-in throttling |
 | Compute | Lambda, Node.js 24, arm64, TypeScript, Hono: `engage` (anonymous), `api` (signed in), `publisher` (every minute), `migrate`, and `ops` outside the VPC | scales to zero; separate caps per pool |
-| Database | Amazon RDS for PostgreSQL 17 or newer, `db.t4g.micro`, Single-AZ, 20 GB gp3 | standard PostgreSQL: relational data, joins, window functions, full-text search when needed |
+| Database | Amazon RDS for PostgreSQL 18 or newer, `db.t4g.micro`, Single-AZ, 20 GB gp3 | standard PostgreSQL: relational data, joins, window functions, full-text search when needed |
 | Database access | plain parameterized SQL over node-postgres (`pg`), IAM database authentication | no ORM to fight on the hot paths; no database password in code or config |
 | Network | VPC with private subnets in 2 Availability Zones, no NAT gateway, free S3 gateway endpoint | keeps the database off the internet without paying for internet access |
 | Auth | Cognito user pool, Lite tier, Google sign-in only | 10k MAU free; no passwords, no emails to send |
@@ -405,7 +405,7 @@ Two Lambdas serve these routes from the same code (`src/http/app.ts`): `engage` 
 
 | Setting | Value | Why |
 |---|---|---|
-| Engine | PostgreSQL 17 or newer | the newest major version has the longest time before an upgrade is forced (see Extended Support in §10) |
+| Engine | PostgreSQL 18 or newer | the newest major version has the longest time before an upgrade is forced (see Extended Support in §10); counting impressions and uses needs 18 (`RETURNING old`) |
 | Instance | `db.t4g.micro` (2 burstable vCPUs, 1 GiB RAM), Single-AZ | the cheapest instance; plenty for a writes-only load |
 | Storage | 20 GB gp3, autoscaling capped at 50 GB | prompts are text, and 20 GB is a lot of text |
 | Backups | automated, 7 days, point-in-time restore | free up to the size of the database |
@@ -535,7 +535,7 @@ Check the default managed rules before launch. Submit a test prompt containing S
 | Lambdas in a VPC lose internet access, and the usual fix (a NAT gateway) costs ~$33/month | No NAT: a free S3 gateway endpoint, IAM login tokens signed locally, and anything internet-facing done by Lambdas outside the VPC (§7). |
 | Too many Lambda copies exhaust PostgreSQL's ~80–100 connections | Reserved concurrency (api 20, presence 5, publisher 1), one reused connection per copy, `idle_session_timeout` for leftovers (§7). |
 | New AWS accounts can start with a Lambda concurrency limit as low as 10 | Request 1,000 in Service Quotas before launch. Setting reserved concurrency needs it too. |
-| The PostgreSQL major version reaches the end of RDS standard support, and RDS automatically adds Extended Support fees (~$0.10 per vCPU-hour, about $146/month on a 2-vCPU micro, 10× the instance price) | Start on the newest major version and upgrade before its end-of-support date. Put a calendar reminder in now; for PostgreSQL 17 it's years away. |
+| The PostgreSQL major version reaches the end of RDS standard support, and RDS automatically adds Extended Support fees (~$0.10 per vCPU-hour, about $146/month on a 2-vCPU micro, 10× the instance price) | Start on the newest major version and upgrade before its end-of-support date. Put a calendar reminder in now; for PostgreSQL 18 it's years away. |
 | RDS `t4g` instances bill extra if the CPU stays high for a long time | Static-first keeps CPU low; an alarm on the CPU credit balance catches surprises. |
 | AWS "Free plan" accounts close after 6 months or when credits run out, and can't subscribe to CloudFront flat-rate plans | Upgrade the account to the **Paid plan** with "Upgrade plan" in the console (not by joining an AWS Organization, which ends the credits). Remaining credits and always-free allowances still apply. |
 | Auth costs money above 10k monthly active users | Lite is the cheapest Cognito tier (about $0.0055 per MAU above 10k). Only signed-in users count, and browsing doesn't need sign-in. The API only checks standard JWTs and `users` has its own IDs, so another OIDC provider can replace Cognito later. |
