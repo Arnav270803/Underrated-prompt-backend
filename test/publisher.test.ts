@@ -87,7 +87,7 @@ async function allKeys(): Promise<string[]> {
 /** Every file the publisher wrote, checked against its schema; returns every card seen anywhere. */
 async function validateAll() {
   const schemas: Array<[RegExp, z.ZodType]> = [
-    [/^data\/feed\/[a-z]+\/[a-z]+\/\d\.json$/, feedFileSchema],
+    [/^data\/feed\/[a-z]+\/[a-z]+\/\d+\.json$/, feedFileSchema],
     [/^data\/trending\/[a-z]+\.json$/, trendingFileSchema],
     [/^data\/p\/[A-Za-z0-9]{10}\.json$/, promptFileSchema],
     [/^data\/stats\/prompts\.json$/, promptStatsFileSchema],
@@ -411,7 +411,7 @@ describe('publisher', () => {
     expect((await publish()).visitors).toBe(await counted())
   })
 
-  it('splits long lists into pages of 20, up to 5 pages', async () => {
+  it('splits long lists into pages of 20 (as many as needed: feeds.test.ts goes past 5)', async () => {
     for (let i = 0; i < 21; i++) await t.publish({ title: `Bulk prompt number ${i}` })
     await publish()
     const first = (await read<z.infer<typeof feedFileSchema>>(FILE_PATHS.feed('new', 'all', 1)))!

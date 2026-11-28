@@ -23,6 +23,12 @@ export interface RankInput {
 
 export const engagement = (likes: number, copies: number) => likes + RANKING.copyWeight * copies
 
+/** Popular: views + 3 × likes + 6 × copies, all time (RANKING.popularity). */
+export function popularityScore(input: Pick<RankInput, 'views' | 'likes' | 'copies'>): number {
+  const weight = RANKING.popularity
+  return weight.view * input.views + weight.like * input.likes + weight.copy * input.copies
+}
+
 export function trendingScore(input: RankInput, now: Date): number {
   const age = hoursBetween(input.publishedAt, now)
   return input.recent + RANKING.freshBoost * 0.5 ** (age / RANKING.freshHalfLifeHours)
@@ -47,9 +53,10 @@ function median(values: number[]): number {
 }
 
 /**
- * Underrated: among prompts with fewer views than most (at or below the median), the best rate of likes and
- * copies per view. Each prompt starts at the site average, as if it already had a few hundred views,
- * so one lucky like on a brand-new prompt can't win.
+ * Underrated: prompts with fewer views than most (at or below the median) come first, best rate of likes and
+ * copies per view first. Each prompt starts at the site average, as if it already had a few hundred views,
+ * so one lucky like on a brand-new prompt can't win. The more-seen half follows, by the same rate: a sort
+ * never hides a live prompt, so every list still shows everything in it.
  */
 export function underratedOrder(inputs: RankInput[]): string[] {
   if (!inputs.length) return []
@@ -58,12 +65,24 @@ export function underratedOrder(inputs: RankInput[]): string[] {
   const siteRate = totalViews > 0 ? totalEngagement / totalViews : RANKING.defaultRate
   const prior = RANKING.underratedPriorViews
   const cutoff = median(inputs.map((i) => i.views))
-  const candidates = inputs.filter((i) => i.views <= cutoff)
-  return orderBy(candidates, (i) => (engagement(i.likes, i.copies) + prior * siteRate) / (i.views + prior))
+  const rate = (i: RankInput) => (engagement(i.likes, i.copies) + prior * siteRate) / (i.views + prior)
+  return [
+    ...orderBy(
+      inputs.filter((i) => i.views <= cutoff),
+      rate,
+    ),
+    ...orderBy(
+      inputs.filter((i) => i.views > cutoff),
+      rate,
+    ),
+  ]
 }
 
+/** Every input's ID, in the order of `sort`. Each sort keeps every prompt; only the order differs. */
 export function sortIds(inputs: RankInput[], sort: SortKey, now: Date): string[] {
   switch (sort) {
+    case 'popular':
+      return orderBy(inputs, popularityScore)
     case 'trending':
       return orderBy(inputs, (i) => trendingScore(i, now))
     case 'underrated':

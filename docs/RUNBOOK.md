@@ -198,6 +198,13 @@ SELECT count(*) FILTER (WHERE counted) AS counted, count(*) AS browsers FROM vis
 SELECT visitors, live, updated_at FROM site_stats;        -- what the header shows (data/stats/site.json)
 ```
 
+Without CloudShell, the migrate Lambda answers one read-only question: which prompts exist, in which state (IDs, types, status, live or not; nothing private). Every `published` prompt that is `live` must be on the All list (`data/feed/popular/all/*.json`) and on its type's list.
+
+```sh
+aws lambda invoke --profile underrated --region us-east-1 --function-name <MigrateFunctionName> \
+  --cli-binary-format raw-in-base64-out --payload '{"action":"inventory"}' inventory.json
+```
+
 Never edit an applied migration file; add a new numbered one.
 
 ---
@@ -218,6 +225,8 @@ aws lambda invoke --region us-east-1 --function-name <PublisherFunctionName> \
 ```
 
 Each run handles 200 prompt pages; the schedule continues from there every minute. Unchanged files aren't rewritten, so this costs little.
+
+After a deploy that changes the lists (a new sort, a new cache rule), `{"force":["ranking"]}` writes every list straight away instead of within 5 minutes. Deploy the backend and run this before the frontend, so the site never asks for a list that isn't there yet.
 
 ---
 

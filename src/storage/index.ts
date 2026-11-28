@@ -22,8 +22,17 @@ export async function createStorage(config: Config): Promise<Storage> {
 
 /** Cache headers per kind of public file. */
 export const CACHE = {
-  /** Feeds, prompt pages, creator pages: short, so changes show within about a minute. */
+  /** Prompt pages, creator pages: short, so changes show within about a minute. */
   data: 'public, max-age=10, s-maxage=30, stale-while-revalidate=60',
+  /**
+   * Feeds and the Trending lists. The All list is the busiest file on the site, so the CDN nearly always holds a
+   * copy, while a category opened for the first time comes fresh from storage: with long cache times All could
+   * miss a new prompt that its category already shows. The CDN keeps these 10 s (plus up to 20 s while it
+   * fetches the new version), so every list catches up within about 30 s of the publisher's run. Browsers check
+   * with the CDN each time (a tiny 304 when nothing changed). Reaching S3 a few times a minute per file is free
+   * in practice: GETs cost $0.0004 per 1,000.
+   */
+  lists: 'public, max-age=0, s-maxage=10, stale-while-revalidate=20',
   stats: 'public, max-age=20, s-maxage=30, stale-while-revalidate=30',
   search: 'public, max-age=60, s-maxage=300, stale-while-revalidate=300',
   og: 'public, max-age=300, s-maxage=600',

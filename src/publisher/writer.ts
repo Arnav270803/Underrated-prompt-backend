@@ -1,7 +1,8 @@
 /**
  * Writes public files, skipping any whose content hasn't changed since it was last written (S3 charges per
  * write, and an unchanged file needn't reach the CDN again). The hash leaves out `generatedAt`, so a file
- * rebuilt from the same data is recognised as unchanged.
+ * rebuilt from the same data is recognised as unchanged. It includes the file's cache rule, so a file whose
+ * rule changes in the code is written once more, with the new rule.
  */
 import { sha256Hex } from '../core/hash'
 import { forgetPublishedFiles, recordPublishedFiles } from '../db/sql/publishing'
@@ -45,7 +46,7 @@ export class FileWriter {
 
   /** A JSON file: `{ v: 1, generatedAt, ...content }`. Returns whether it was written. */
   async json(key: string, content: Record<string, unknown>, cacheControl: string): Promise<boolean> {
-    const hash = sha256Hex(JSON.stringify(content))
+    const hash = sha256Hex(`${cacheControl}\n${JSON.stringify(content)}`)
     if (this.#hashes.get(key) === hash) {
       this.stats.unchanged++
       return false
@@ -58,7 +59,7 @@ export class FileWriter {
   }
 
   async text(key: string, body: string, contentType: string, cacheControl: string): Promise<boolean> {
-    const hash = sha256Hex(body)
+    const hash = sha256Hex(`${cacheControl}\n${body}`)
     if (this.#hashes.get(key) === hash) {
       this.stats.unchanged++
       return false

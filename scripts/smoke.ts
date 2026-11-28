@@ -104,8 +104,20 @@ if (!local) {
 }
 const site = await file('data/stats/site.json')
 check(typeof site?.visitors === 'number', 'site counters file', site)
-const feed = await file('data/feed/trending/all/1.json')
-check(Array.isArray(feed?.items), 'trending feed file', feed)
+// The home page: All, by popularity. Every live prompt is on it: the counters file lists every live prompt, and
+// both files come from the same publisher run (the CDN may hold either a few seconds longer, hence the wait).
+const feed = await file('data/feed/popular/all/1.json')
+check(Array.isArray(feed?.items), 'home feed file (All, Popular)', feed)
+const allListed = await waitFor(
+  'All lists every live prompt',
+  async () => {
+    const [home, counters] = await Promise.all([file('data/feed/popular/all/1.json'), file('data/stats/prompts.json')])
+    return home && counters && home.total === Object.keys(counters.prompts).length
+  },
+  local ? 30 : 90,
+)
+check(Boolean(allListed), 'All lists every live prompt')
+check(Array.isArray((await file('data/feed/trending/all/1.json'))?.items), 'trending feed file')
 const first = feed?.items?.[0]
 if (first) check((await file(`data/p/${first.id}.json`))?.prompt?.id === first.id, 'prompt page file')
 // A new site has no prompts yet: its feeds exist, empty.
@@ -193,7 +205,8 @@ if (!creator || !admin) {
   check(!(await file(`data/p/${id}.json`)), 'waiting prompt has no public page')
   const listed = async (path: string) => Boolean((await file(path))?.items?.some((c: { id: string }) => c.id === id))
   check(!(await listed('data/feed/new/all/1.json')), 'waiting prompt is not in the New feed')
-  check(!(await listed('data/feed/trending/all/1.json')), 'waiting prompt is not on the home feed')
+  check(!(await listed('data/feed/popular/all/1.json')), 'waiting prompt is not on the home feed (All)')
+  check(!(await listed('data/feed/popular/writing/1.json')), 'waiting prompt is not in its category')
   check(!(await listed('data/search/index.json')), 'waiting prompt is not in search')
   const asCreator = await call('GET', '/api/admin/queue', { token: creator })
   check(asCreator.status === 403, 'the admin API refuses a creator who is not an admin', asCreator.status)
@@ -215,6 +228,17 @@ if (!creator || !admin) {
       local ? 30 : 360,
     )
     check(Boolean(inFeed), 'in the New feed')
+    // All has every live prompt, on one of its pages; and its category lists it too.
+    const pages = async (sort: string, type: string) => {
+      const ids: string[] = []
+      for (let page = 1; ; page++) {
+        const list = await file(`data/feed/${sort}/${type}/${page}.json`)
+        ids.push(...(list?.items ?? []).map((c: { id: string }) => c.id))
+        if (!list || page >= list.pages) return ids
+      }
+    }
+    check((await pages('popular', 'all')).includes(id), 'in All (the home feed)')
+    check((await pages('popular', 'writing')).includes(id), 'in its category (Writing)')
     await call('PUT', `/api/prompts/${id}/like`)
     const counted = await waitFor(
       'like counted',

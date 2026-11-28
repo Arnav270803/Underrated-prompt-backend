@@ -14,9 +14,9 @@ export const feedFileSchema = z.object({
   sort: z.enum(SORT_KEYS),
   type: z.enum(TYPE_FILTERS),
   page: z.number().int().min(1),
-  /** How many pages exist for this sort and type (at most 5). */
+  /** How many pages exist for this sort and type: as many as it takes to list every live prompt in it. */
   pages: z.number().int().min(1),
-  /** Prompts in this list, across all pages. */
+  /** Prompts in this list, across all pages: every live prompt of this type (or all of them, for `all`). */
   total: int,
   items: z.array(cardSchema),
 })
@@ -60,6 +60,8 @@ export type SearchIndexFile = z.infer<typeof searchIndexFileSchema>
 /** Where each file lives, relative to the site root. */
 export const FILE_PATHS = {
   feed: (sort: SortKey, type: TypeFilter, page: number) => `data/feed/${sort}/${type}/${page}.json`,
+  /** The folder holding one list's pages. */
+  feedPages: (sort: SortKey, type: TypeFilter) => `data/feed/${sort}/${type}/`,
   trending: (window: TrendWindow) => `data/trending/${window}.json`,
   prompt: (id: string) => `data/p/${id}.json`,
   promptStats: 'data/stats/prompts.json',

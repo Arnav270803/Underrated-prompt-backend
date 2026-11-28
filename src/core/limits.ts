@@ -57,6 +57,11 @@ export const PUBLISHER = {
 export const RANKING = {
   /** A copy says more than a like. */
   copyWeight: 2,
+  /**
+   * Popular (the default list): points per view, like and copy, all time. A like counts as three views and a
+   * copy as two likes (copyWeight). Ties go to the newer prompt.
+   */
+  popularity: { view: 1, like: 3, copy: 6 },
   /** Trending looks at the last 7 days, each day worth 80% of the next. */
   trendingDays: 7,
   trendingDayDecay: 0.8,

@@ -1,6 +1,6 @@
 # Underrated Prompt — Architecture
 
-**Status:** v1 deployed to AWS (pre-launch) · **Last updated:** 2026-11-27
+**Status:** v1 deployed to AWS (pre-launch) · **Last updated:** 2026-11-28
 
 This document started as the proposal in the project folder and now lives in the backend repo. §0 lists what changed while building it; [BACKEND_PLAN.md](../BACKEND_PLAN.md) has the build plan and [RUNBOOK.md](RUNBOOK.md) the operating steps.
 
@@ -39,7 +39,7 @@ Three constraints drive every decision in this document:
 | Counters on the site | inside feed and prompt files | one stats file (`data/stats/prompts.json`), so content files change only when content or ranking does | far fewer S3 writes |
 | Anonymous Lambda | `presence`, heartbeats only | `engage`: heartbeats, likes, copies, reports | one capped pool for all anonymous traffic |
 | Heartbeat pace | fixed 60 s | set by the server: 60 s, plus 60 s per 1,000 people online, up to 5 min | heartbeat traffic stays flat as the audience grows |
-| Rankings | Trending, Top week/month/all, New | Trending (7-day decayed likes + 2 × copies, with a boost for new prompts), Underrated (likes and copies per view among less-seen prompts), Most copied, Top, New; the Trending page has day/week/month/all windows | the site's name |
+| Rankings | Trending, Top week/month/all, New | Popular (the default: views + 3 × likes + 6 × copies), Trending (7-day decayed likes + 2 × copies, with a boost for new prompts), Underrated (likes and copies per view, less-seen prompts first), Most copied, Top, New; the Trending page has day/week/month/all windows. Every sort lists every live prompt (All: all of them; a type: all of that type), on as many pages as it takes | the site's name; the owner's rule (2026-11-28): All shows every approved prompt, most popular first |
 | Database code | Drizzle ORM | plain parameterized SQL in `src/db/sql/*` | the hot statements are hand-written anyway |
 | Local database | PostgreSQL in Docker | PGlite (PostgreSQL in WebAssembly, nothing to install); Docker PostgreSQL for the full test run | 7 GB of RAM on the dev machine |
 | Lint and format | ESLint + Prettier | Biome | one fast tool |
@@ -166,7 +166,8 @@ The bucket holds three kinds of files, each with exactly one writer:
 |---|---|---|
 | `index.html`, `robots.txt`, favicon | CI deploy | `no-cache` (revalidated every time) |
 | `assets/*` (hashed JS, CSS, font) | CI deploy | `max-age=31536000, immutable` |
-| `data/*`, `og/*`, `sitemap.xml` | publisher Lambda | `max-age=10, s-maxage=30, stale-while-revalidate=60` (search index: 5 min) |
+| `data/feed/*`, `data/trending/*` (the lists) | publisher Lambda | `max-age=0, s-maxage=10, stale-while-revalidate=20` |
+| other `data/*`, `og/*`, `sitemap.xml` | publisher Lambda | `max-age=10, s-maxage=30, stale-while-revalidate=60` (search index: 5 min) |
 
 The bucket policy also lets CloudFront list the bucket, so a missing file returns 404 rather than 403 and the app can show a proper "not found" page.
 
@@ -187,9 +188,9 @@ Two non-obvious choices:
 
 ### 4.1 Browsing — no compute for page content
 
-1. `GET /` returns `index.html` (~2 KB) from the edge. It contains `<link rel="preload" as="fetch" crossorigin href="/data/feed/trending/1.json">`, so the first feed downloads in parallel with the JavaScript.
+1. `GET /` returns `index.html` (~2 KB) from the edge.
 2. The hashed JS bundle (cached for a year) starts React.
-3. Feeds and prompt pages come from `/data/...` JSON on the edge.
+3. Feeds and prompt pages come from `/data/...` JSON on the edge. The home page is All, by popularity (`/data/feed/popular/all/1.json`, more pages as you scroll). The app always asks the CDN for the current version of a file (a tiny 304 when nothing changed), so the browser never shows an older copy than the CDN has.
 4. Hovering a prompt card prefetches `/data/p/<id>.json`, so opening it feels instant.
 
 ### 4.2 Signing in
@@ -295,7 +296,7 @@ The publisher is the Lambda that turns database state into static files (`src/pu
 | When | What it does |
 |---|---|
 | every run | add up waiting tallies (at most 250,000) into the counters and the hourly/daily tables; refresh Live and the heartbeat pace; apply outbox events (approvals: copy images out, then mark the prompt live; removals: delete its files and images and ask the CDN to forget them; profile edits); write `data/stats/site.json` and `data/stats/prompts.json` if they changed |
-| every 5 minutes, and right after any content change | every feed (5 sorts × 11 type filters, up to 5 pages) and the 4 Trending windows |
+| every 5 minutes, and right after any content change | every feed (6 sorts × 11 type filters, every page) and the 4 Trending windows |
 | hourly | "More like this" for a 24th of all prompts (so all of them daily), the sitemap, clean-up (expired rate counters, old hourly stats, upload slots never used) |
 | daily | re-derive like counters from the `likes` table and the Visitors total from the `visitors` table, clear yesterday's view marks, the "prompts waiting" note |
 | weekly | rewrite every prompt page in batches of 200 per run, then delete any public file that no longer matches the database |
@@ -312,7 +313,7 @@ Rules it follows:
 
 | File | Contents |
 |---|---|
-| `data/feed/<sort>/<type>/<page>.json` | 20 cards per page, up to 5 pages, for trending, underrated, copied, top, new × all and each type |
+| `data/feed/<sort>/<type>/<page>.json` | 20 cards per page, as many pages as it takes, for popular, trending, underrated, copied, top, new × all and each type. Every live prompt is on each list it belongs to: `all` has every one of them, whatever its type |
 | `data/trending/<window>.json` | the top 15 for day, week, month, all time |
 | `data/p/<id>.json` | the full prompt and its "More like this" cards |
 | `data/stats/prompts.json` | `[likes, copies, views]` for every live prompt |
@@ -331,10 +332,13 @@ Defined in `src/core/ranking.ts` (pure functions, unit-tested):
 
 | List | How it's ranked |
 |---|---|
-| **Trending** (home page) | likes + 2 × copies received in the last 7 days, each day worth 80% of the next, plus a boost for new prompts that halves every 12 hours |
-| **Underrated** | among prompts with no more views than the median, the best (likes + 2 × copies) per view; each prompt starts at the site average as if it had 200 views, so one lucky like can't win |
+| **Popular** (home page, the default for All and every type) | views + 3 × likes + 6 × copies, all time (a like counts as three views, a copy as two likes); a tie goes to the newer prompt |
+| **Trending** | likes + 2 × copies received in the last 7 days, each day worth 80% of the next, plus a boost for new prompts that halves every 12 hours |
+| **Underrated** | prompts with no more views than the median first, best (likes + 2 × copies) per view first; each prompt starts at the site average as if it had 200 views, so one lucky like can't win. The more-seen half follows, by the same rate |
 | **Most copied** · **Top** · **New** | copies · likes · publish time |
 | Trending page: day / week / month / all | likes + 2 × copies received inside the window |
+
+Every sort keeps every live prompt and only changes the order, and ties always go to the newer prompt, then the ID. Views are counted once per browser per prompt per day (they ride along with the heartbeat, §4.6); likes and copies as in §4.3.
 
 ## 6. API
 
@@ -428,7 +432,7 @@ Numbered SQL files in `migrations/`, applied in order by a small runner (`src/db
 
 ## 8. Frontend details
 
-**Routes:** `/` (Trending) · `/top` · `/new` · `/p/:slug` · `/u/:handle` · `/search` · `/submit` · `/me` · `/admin` · `/auth/callback`
+**Routes:** `/` (Prompts: All or one type, Popular by default; `?type=` and `?sort=` choose) · `/trending` · `/p/:slug` · `/u/:handle` · `/skills` · `/saved` · `/profile` · `/share` · `/admin` · `/auth/callback`
 
 **Performance budget**
 
@@ -498,6 +502,7 @@ Check the default managed rules before launch. Submit a test prompt containing S
 | Problem | What we do |
 |---|---|
 | CDN counts lag 1–2 minutes, and an optimistic +1 could be counted twice | `generatedAt` on every file; local deltas are dropped once a newer file arrives. |
+| A new prompt shows in its category but not in All (seen 2026-11-28): All is the busiest file, so the CDN and the browser still held a copy from before the publisher's run, while the category came fresh from storage | The lists are cached briefly (CDN 10 s, plus up to 20 s while it fetches the new version), the app always revalidates with the CDN, and after an approval or removal the admin's app re-reads the lists once the publisher has had time to run. The approval message says the prompt goes live within a minute or two, not that it is live already. |
 | Double likes from double taps, two tabs or retries | Primary key on (user, prompt) + `ON CONFLICT DO NOTHING`; idempotent `PUT`/`DELETE`. |
 | The first API call after a quiet period is slow (Lambda cold start plus a new database connection, ~0.5–1 s) | Optimistic UI hides it for likes; a small bundle on arm64 keeps it short. No paid provisioned concurrency. |
 | Feeds silently stop updating | The outbox keeps the work until a run succeeds; the outbox-age alarm also fires if the publisher stops reporting. |

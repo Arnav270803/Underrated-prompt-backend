@@ -20,7 +20,11 @@ export type PromptType = (typeof PROMPT_TYPES)[number]
 export const TYPE_FILTERS = ['all', ...PROMPT_TYPES] as const
 export type TypeFilter = (typeof TYPE_FILTERS)[number]
 
-export const SORT_KEYS = ['trending', 'underrated', 'copied', 'top', 'new'] as const
+/**
+ * Every sort lists every live prompt in its scope (all, or one type); a sort only changes the order.
+ * `popular` is the default list: most viewed, liked and copied first (src/core/ranking.ts).
+ */
+export const SORT_KEYS = ['popular', 'trending', 'underrated', 'copied', 'top', 'new'] as const
 export type SortKey = (typeof SORT_KEYS)[number]
 
 export const TREND_WINDOWS = ['day', 'week', 'month', 'all'] as const

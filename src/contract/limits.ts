@@ -33,8 +33,8 @@ export const IMAGE_LIMITS = {
 } as const
 
 export const FEED_LIMITS = {
+  /** Cards per feed page. A feed has as many pages as it needs: every live prompt in its scope is listed. */
   pageSize: 20,
-  maxPages: 5,
   trendingSize: 15,
   related: 5,
 } as const

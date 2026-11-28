@@ -421,30 +421,36 @@ class Run {
     return new Map(rows.map((row) => [row.id, toCard(row, this.storage)]))
   }
 
+  /**
+   * Every feed: each sort × all and each type, 20 cards a page, with as many pages as it takes. Every live prompt
+   * is on every list it belongs to (All has all of them, whatever their type), so nothing approved goes missing.
+   */
   async writeLists() {
     this.tasks.push('ranking')
-    const { pageSize, maxPages, trendingSize } = FEED_LIMITS
+    const { pageSize, trendingSize } = FEED_LIMITS
     const inputs = await rankInputs(this.db, this.now)
     const typeOf = new Map(inputs.map((i) => [i.id, i.type]))
     const files: Array<{ key: string; ids: string[]; content: (items: Card[]) => Record<string, unknown> }> = []
+    const feedKeys = this.writer.keys().filter((key) => key.startsWith('data/feed/'))
 
     for (const sort of SORT_KEYS) {
       const ordered = sortIds(inputs, sort, this.now)
       for (const type of TYPE_FILTERS) {
         const ids = type === 'all' ? ordered : ordered.filter((id) => typeOf.get(id) === type)
-        const shown = ids.slice(0, pageSize * maxPages)
-        const pages = Math.max(1, Math.ceil(shown.length / pageSize))
+        const pages = Math.max(1, Math.ceil(ids.length / pageSize))
         for (let page = 1; page <= pages; page++) {
           files.push({
             key: FILE_PATHS.feed(sort, type, page),
-            ids: shown.slice((page - 1) * pageSize, page * pageSize),
+            ids: ids.slice((page - 1) * pageSize, page * pageSize),
             content: (items) => ({ sort, type, page, pages, total: ids.length, items }),
           })
         }
         // A list that got shorter: its old last pages go.
-        for (let page = pages + 1; page <= maxPages; page++) {
-          const key = FILE_PATHS.feed(sort, type, page)
-          if (this.writer.has(key)) await this.writer.delete(key)
+        const folder = FILE_PATHS.feedPages(sort, type)
+        for (const key of feedKeys) {
+          if (key.startsWith(folder) && Number.parseInt(key.slice(folder.length), 10) > pages) {
+            await this.writer.delete(key)
+          }
         }
       }
     }
@@ -458,7 +464,7 @@ class Run {
 
     const cards = await this.cards(files.flatMap((f) => f.ids))
     await mapLimit(files, CONCURRENCY, (file) =>
-      this.writer.json(file.key, file.content(file.ids.flatMap((id) => cards.get(id) ?? [])), CACHE.data),
+      this.writer.json(file.key, file.content(file.ids.flatMap((id) => cards.get(id) ?? [])), CACHE.lists),
     )
     this.feedKeys = new Set(files.map((f) => f.key))
   }

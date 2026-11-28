@@ -5,6 +5,8 @@
  *        once; it isn't logged or stored. Safe to run again.
  *   { "action": "migrate" }   apply new migrations as the `migrator` role (IAM login), then give `app` access
  *   { "action": "status" }    list what has been applied
+ *   { "action": "inventory" } read-only: how many prompts are in each state, and each one's ID, type and status
+ *        (what the public lists must show: every `published` prompt that is `live`). Nothing private.
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -12,10 +14,11 @@ import { loadConfig } from '../config'
 import { createDb } from '../db'
 import { grantAppAccess, migrate } from '../db/migrate'
 import { createPostgresDb } from '../db/postgres'
+import { promptInventory } from '../db/sql/publishing'
 import { createLogger } from '../log'
 
 type MigrateEvent =
-  | { action?: 'migrate' | 'status' }
+  | { action?: 'migrate' | 'status' | 'inventory' }
   | { action: 'bootstrap'; masterUser: string; masterPassword: string }
 
 export async function handler(event: MigrateEvent = {}) {
@@ -53,6 +56,24 @@ export async function handler(event: MigrateEvent = {}) {
         'SELECT version, applied_at FROM schema_migrations ORDER BY version',
       )
       return { applied: rows.map((r) => ({ version: r.version, appliedAt: r.applied_at.toISOString() })) }
+    }
+    if (event.action === 'inventory') {
+      const prompts = await promptInventory(db)
+      const counts: Record<string, number> = {}
+      for (const p of prompts) {
+        const state = p.status === 'published' && !p.live ? 'published (not live yet)' : p.status
+        counts[state] = (counts[state] ?? 0) + 1
+      }
+      return {
+        counts,
+        prompts: prompts.map((p) => ({
+          id: p.id,
+          type: p.type,
+          status: p.status,
+          live: p.live,
+          publishedAt: p.published_at?.toISOString() ?? null,
+        })),
+      }
     }
     const result = await migrate(db, { dir: config.MIGRATIONS_DIR })
     await grantAppAccess(db)

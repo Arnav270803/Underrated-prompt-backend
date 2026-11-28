@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
+import { SORT_KEYS } from '../src/contract/catalog'
 import { randomId } from '../src/core/ids'
 import { readImageInfo, readJpegInfo } from '../src/core/image'
 import { clientIp, ipHash, isTestClient, looksLikeBot } from '../src/core/ip'
 import { heartbeatInterval } from '../src/core/limits'
-import { type RankInput, sortIds, trendingScore, underratedOrder, windowOrder } from '../src/core/ranking'
+import {
+  popularityScore,
+  type RankInput,
+  sortIds,
+  trendingScore,
+  underratedOrder,
+  windowOrder,
+} from '../src/core/ranking'
 import { readWebpInfo } from '../src/core/webp'
 import { jpegBytes, webpBytes } from './helpers/images'
 
@@ -140,9 +148,39 @@ describe('ranking', () => {
     expect(sortIds(list, 'copied', now)).toEqual(['b', 'a', 'c'])
     expect(sortIds(list, 'trending', now)[0]).toBe('b')
     expect(sortIds(list, 'new', now)[0]).toBe('c')
+    // Popular: views + 3 × likes + 6 × copies → a 36, b 186, c 150.
+    expect(sortIds(list, 'popular', now)).toEqual(['b', 'c', 'a'])
   })
 
-  it('underrated: best rate among below-median views, one lucky like is not enough', () => {
+  it('every sort keeps every prompt; only the order differs', () => {
+    const list = [
+      input('a', { views: 10_000, likes: 900, copies: 300 }),
+      input('b', { views: 3, likes: 1 }),
+      input('c', { views: 0 }),
+      input('d', { views: 5_000, likes: 10 }),
+    ]
+    for (const sort of SORT_KEYS) expect([...sortIds(list, sort, now)].sort(), sort).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  it('popular: views + 3 × likes + 6 × copies, all time; newer first on a tie', () => {
+    expect(popularityScore({ views: 10, likes: 2, copies: 1 })).toBe(10 + 6 + 6)
+    const list = [
+      input('viewed', { views: 6 }), // 6
+      input('liked', { likes: 2 }), // 6, newer than "viewed": first of the two
+      input('copied', { copies: 1, views: 1 }), // 7
+      input('old', { publishedAt: new Date('2026-10-01T00:00:00Z') }), // 0
+      input('new', { publishedAt: new Date('2026-11-13T00:00:00Z') }), // 0, newer: before "old"
+    ]
+    list[1]!.publishedAt = new Date('2026-11-02T00:00:00Z')
+    expect(sortIds(list, 'popular', now)).toEqual(['copied', 'liked', 'viewed', 'new', 'old'])
+    // Recent activity doesn't matter here, only the totals (that's Trending's job).
+    expect(sortIds([input('x', { views: 1, recent: 999 }), input('y', { views: 2 })], 'popular', now)).toEqual([
+      'y',
+      'x',
+    ])
+  })
+
+  it('underrated: best rate among below-median views first, one lucky like is not enough; the rest follow', () => {
     const list = [
       input('popular', { views: 10_000, likes: 900, copies: 300 }),
       input('gem', { views: 100, likes: 40, copies: 30 }),
@@ -152,8 +190,10 @@ describe('ranking', () => {
     ]
     const order = underratedOrder(list)
     expect(order[0]).toBe('gem')
-    expect(order).not.toContain('popular')
     expect(order.indexOf('gem')).toBeLessThan(order.indexOf('lucky'))
+    // The much-seen prompts are still listed, after every less-seen one.
+    expect(order).toHaveLength(5)
+    expect(order.slice(3).sort()).toEqual(['meh', 'popular'])
   })
 
   it('trending windows use what happened inside the window', () => {

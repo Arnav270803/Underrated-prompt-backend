@@ -374,6 +374,24 @@ export async function sitemapEntries(q: Queryable): Promise<{
   return { prompts: prompts.rows, creators: creators.rows }
 }
 
+export interface InventoryRow {
+  id: string
+  type: string
+  status: string
+  /** Out on the site (the publisher has put it in the lists). */
+  live: boolean
+  published_at: Date | null
+}
+
+/** For the operator: every prompt's ID, type and status, and whether it's live. Nothing private. */
+export async function promptInventory(q: Queryable): Promise<InventoryRow[]> {
+  const { rows } = await q.query<InventoryRow>(
+    `SELECT id, type, status, live_at IS NOT NULL AS live, published_at FROM prompts
+     ORDER BY status, published_at DESC NULLS LAST, id`,
+  )
+  return rows
+}
+
 export async function pendingCount(q: Queryable): Promise<number> {
   const { rows } = await q.query<{ n: number }>(`SELECT count(*)::int AS n FROM prompts WHERE status = 'pending'`)
   return rows[0]?.n ?? 0
