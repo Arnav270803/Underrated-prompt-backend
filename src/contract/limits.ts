@@ -33,6 +33,16 @@ export const IMAGE_LIMITS = {
   thumb: { maxSide: 640, maxBytes: 300_000 },
 } as const
 
+/** A creator's picture: one square file, cropped and shrunk in the browser. */
+export const AVATAR_LIMITS = {
+  /** Exactly this many pixels on each side. */
+  side: 256,
+  /** What the browser aims for (it lowers the quality until it gets there)... */
+  targetBytes: 50_000,
+  /** ...and the most the server takes. */
+  maxBytes: 60_000,
+} as const
+
 export const FEED_LIMITS = {
   /** Cards per feed page. A feed has as many pages as it needs: every live prompt in its scope is listed. */
   pageSize: 20,

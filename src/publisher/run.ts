@@ -3,7 +3,7 @@
  *
  *   every run     add up the tallies → the two stats files; apply content changes from the outbox
  *   every 5 min   rankings: feeds and trending (also straight after any content change)
- *   hourly        a 24th of the "More like this" lists, the sitemap, clean-up
+ *   hourly        creators' totals and badges, a 24th of the "More like this" lists, the sitemap, clean-up
  *   daily         like counters re-checked against the likes table, yesterday's "already counted" marks cleared, the digest
  *   weekly        every prompt page rebuilt (in batches across runs), then files that shouldn't exist deleted
  *
@@ -11,9 +11,11 @@
  * next one. Every file is a pure function of the database, and unchanged files are never rewritten.
  */
 import { SORT_KEYS, TREND_WINDOWS, TYPE_FILTERS } from '../contract/catalog'
+import { summarizeCreator } from '../contract/creator'
 import { FILE_PATHS } from '../contract/files'
 import { FEED_LIMITS } from '../contract/limits'
 import type { Card } from '../contract/schemas'
+import { avatarFolder, avatarFormat, avatarKey } from '../core/avatar'
 import { randomId } from '../core/ids'
 import { IMAGE_FORMATS } from '../core/image'
 import { PUBLISHER, UPLOADS } from '../core/limits'
@@ -21,12 +23,14 @@ import { mapLimit } from '../core/pool'
 import { sortIds, windowOrder } from '../core/ranking'
 import { RelatedIndex } from '../core/related'
 import { addMs, DAY, HOUR, MINUTE, SECOND, utcDay, utcHour } from '../core/time'
-import { loadCards, loadCardsByAuthor } from '../db/sql/cards'
+import { loadCards, loadCardsByAuthors } from '../db/sql/cards'
 import { imagesForPrompts, markImagesPublished } from '../db/sql/images'
 import { getPrompt, markPromptLive } from '../db/sql/prompts'
 import {
   allPromptStats,
+  type CreatorRow,
   countTallies,
+  creatorIdsWithNewStats,
   creatorIdsWithPublished,
   creatorsById,
   deleteHourlyBefore,
@@ -38,6 +42,7 @@ import {
   type OutboxEvent,
   pendingCount,
   promptsReferencing,
+  publishedAvatarRefs,
   publishedIdsAfter,
   publishedIdsByAuthor,
   publishedImageRefs,
@@ -51,12 +56,13 @@ import {
   retireStaleUploads,
   saveRelated,
   sitemapEntries,
+  statsOfPrompts,
 } from '../db/sql/publishing'
 import { deleteExpiredCounters } from '../db/sql/rate'
 import { acquireLease, getState, releaseLease, setState } from '../db/sql/state'
-import { countPublishedByAuthor, findUserByHandle } from '../db/sql/users'
+import { countPublishedByAuthor, findUserByHandle, markAvatarLive } from '../db/sql/users'
 import type { Deps } from '../services/types'
-import { toCard, toDetail, toProfile } from '../services/views'
+import { toCard, toCreatorItem, toDetail, toProfile } from '../services/views'
 import { CACHE } from '../storage'
 import { ogPage, sitemap } from './pages'
 import { FileWriter, type WriteStats } from './writer'
@@ -87,6 +93,15 @@ interface RebuildState {
   cursor: string
   done: boolean
   completedAt?: string
+}
+
+/** A profile edit. */
+interface AuthorEvent {
+  oldHandle?: string
+  /** Their name, handle or picture changed, so every card of theirs does. */
+  cards?: boolean
+  /** The admin took their picture down. */
+  takedown?: boolean
 }
 
 const STATE = {
@@ -233,7 +248,7 @@ class Run {
     )
     if (daily) await this.daily()
     if (this.tasks.includes('ranking')) await setState(db, STATE.ranking, { at: now.toISOString() }, now)
-    if (hourly) await setState(db, STATE.hourly, { hour: utcHour(now) }, now)
+    if (hourly) await setState(db, STATE.hourly, { hour: utcHour(now), at: now.toISOString() }, now)
     if (daily) await setState(db, STATE.daily, { day: utcDay(now) }, now)
     if (this.nextRebuild) await setState(db, STATE.rebuild, this.nextRebuild, now)
 
@@ -277,8 +292,7 @@ class Run {
   async apply(event: OutboxEvent) {
     if (event.kind === 'publish') return this.publish(event.ref)
     if (event.kind === 'unpublish') return this.unpublish(event.ref)
-    const payload = event.payload as { oldHandle?: string; cards?: boolean }
-    return this.author(event.ref, payload)
+    return this.author(event.ref, event.payload as AuthorEvent)
   }
 
   /** An approval: copy the images out, then mark the prompt live so lists can show it. */
@@ -309,6 +323,8 @@ class Run {
       await deleteImageRows(this.db, missing)
     }
     await markImagesPublished(this.db, copied, this.now)
+    // Their first prompt out brings their picture along.
+    await this.syncAvatar(prompt.author_id)
     await markPromptLive(this.db, promptId, this.now)
     this.#related = null
     this.docs.add(promptId)
@@ -335,9 +351,12 @@ class Run {
     await this.refreshRelated(await promptsReferencing(this.db, [promptId]))
   }
 
-  /** A profile edit: the creator's page, and if the name or handle changed, every card of theirs. */
-  async author(userId: string, payload: { oldHandle?: string; cards?: boolean }) {
+  /** A profile edit: the creator's page, and if the name, handle or picture changed, every card of theirs. */
+  async author(userId: string, payload: AuthorEvent) {
     this.creators.add(userId)
+    await this.syncAvatar(userId)
+    // The whole folder, whichever picture the admin saw.
+    if (payload.takedown) this.writer.invalidate(`/${FILE_PATHS.avatarFolder(avatarFolder(userId))}*`)
     const [user] = await creatorsById(this.db, [userId])
     if (payload.oldHandle && payload.oldHandle !== user?.handle) {
       this.oldHandles.add(payload.oldHandle)
@@ -348,6 +367,41 @@ class Run {
     for (const id of ids) this.docs.add(id)
     for (const id of await promptsReferencing(this.db, ids)) this.docs.add(id)
     this.lists = this.search = true
+  }
+
+  /**
+   * Puts a creator's picture on the site (before anything that shows it is written) and takes down the one before. The
+   * folder is theirs alone, so whatever else is in it can go, whichever run failed halfway before this one.
+   */
+  async syncAvatar(userId: string) {
+    const [user] = await creatorsById(this.db, [userId])
+    if (!user) return
+    let live: string | null = null
+    if (user.avatar) {
+      const publicKey = FILE_PATHS.avatar(avatarFolder(user.id), user.avatar)
+      const privateKey = avatarKey(user.id, user.avatar)
+      if (this.writer.has(publicKey) || (await this.storage.headPrivate(privateKey))) {
+        const { contentType } = IMAGE_FORMATS[avatarFormat(user.avatar)]
+        await this.writer.image(privateKey, publicKey, contentType, CACHE.avatar)
+        live = user.avatar
+      } else {
+        // Replaced or removed since this run read the row: that change has its own event, for this run or the next.
+        this.deps.log.warn('A picture was gone before it was published', { userId })
+      }
+    }
+    await this.setLiveAvatar(user, live)
+  }
+
+  /**
+   * What the public files may show from now on, and nothing else left in the creator's folder. (The CDN drops a deleted
+   * picture within the hour by itself: CACHE.avatar.)
+   */
+  async setLiveAvatar(user: CreatorRow, live: string | null) {
+    const folder = FILE_PATHS.avatarFolder(avatarFolder(user.id))
+    for (const key of this.writer.keys()) {
+      if (key.startsWith(folder) && key !== `${folder}${live}`) await this.writer.delete(key)
+    }
+    if (live !== user.avatar_live) await markAvatarLive(this.db, user.id, live)
   }
 
   /** Recomputes "More like this" for `ids`; pages whose list changed get rewritten. */
@@ -387,6 +441,11 @@ class Run {
   async hourly() {
     this.tasks.push('hourly')
     const { db, now } = this
+    // Creators whose counters moved since the last time: their totals and badges. (Unchanged files aren't rewritten.)
+    const last = await getState<{ at?: string }>(db, STATE.hourly)
+    if (last?.at) for (const id of await creatorIdsWithNewStats(db, new Date(last.at))) this.creators.add(id)
+    else this.allCreators = true
+
     // "More like this": a different 24th of all prompts each hour, so every list is refreshed daily.
     const ids = await publishedPromptIds(db)
     const slice = now.getUTCHours() % PUBLISHER.relatedSlices
@@ -502,19 +561,36 @@ class Run {
   async writeCreators() {
     const ids = new Set(this.creators)
     if (this.allCreators) for (const id of await creatorIdsWithPublished(this.db)) ids.add(id)
-    const creators = await creatorsById(this.db, [...ids])
+    const all = [...ids]
     const shown = new Set<string>()
-    await mapLimit(creators, CONCURRENCY, async (creator) => {
-      const key = FILE_PATHS.creator(creator.handle)
-      const rows = await loadCardsByAuthor(this.db, creator.id)
-      if (!rows.length) {
-        if (this.writer.has(key)) await this.writer.delete(key, { invalidate: true })
-        return
-      }
-      shown.add(creator.handle)
-      const prompts = rows.map((row) => toCard(row, this.storage))
-      await this.writer.json(key, { profile: toProfile(creator), prompts }, CACHE.data)
-    })
+    for (let i = 0; i < all.length; i += PUBLISHER.creatorBatch) {
+      const creators = await creatorsById(this.db, all.slice(i, i + PUBLISHER.creatorBatch))
+      const cards = await loadCardsByAuthors(
+        this.db,
+        creators.map((c) => c.id),
+      )
+      const stats = await statsOfPrompts(
+        this.db,
+        [...cards.values()].flat().map((row) => row.id),
+      )
+      await mapLimit(creators, CONCURRENCY, async (creator) => {
+        const key = FILE_PATHS.creator(creator.handle)
+        const rows = cards.get(creator.id)
+        if (!rows) {
+          // Nothing of theirs is on the site (any more): no page, and no picture.
+          if (this.writer.has(key)) await this.writer.delete(key, { invalidate: true })
+          await this.setLiveAvatar(creator, null)
+          return
+        }
+        shown.add(creator.handle)
+        const content = {
+          profile: toProfile(creator, this.storage),
+          ...summarizeCreator(rows.map((row) => toCreatorItem(row, stats.get(row.id)))),
+          prompts: rows.map((row) => toCard(row, this.storage)),
+        }
+        await this.writer.json(key, content, CACHE.data)
+      })
+    }
     // A creator who changed handle: their old page goes, unless someone else now publishes under it.
     for (const handle of this.oldHandles) {
       if (shown.has(handle)) continue
@@ -554,6 +630,9 @@ class Run {
       expected.add(FILE_PATHS.image(image.prompt_id, image.id, 'thumb', ext))
     }
     for (const creator of (await sitemapEntries(this.db)).creators) expected.add(FILE_PATHS.creator(creator.handle))
+    for (const user of await publishedAvatarRefs(this.db)) {
+      expected.add(FILE_PATHS.avatar(avatarFolder(user.id), user.avatar_live))
+    }
     for (const key of this.writer.keys()) {
       if (!expected.has(key)) await this.writer.delete(key, { invalidate: true })
     }

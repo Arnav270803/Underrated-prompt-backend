@@ -39,4 +39,10 @@ export const CACHE = {
   sitemap: 'public, max-age=3600',
   /** Image files never change (a new image gets a new name). */
   image: 'public, max-age=31536000, immutable',
+  /**
+   * Neither do creators' pictures. But they can be replaced and removed as often as their rate limit allows, and
+   * CDN invalidations cost money past 1,000 a month: an hour in the CDN, and a picture that is gone is gone there too,
+   * without one. (Only the admin's removals are invalidated, to take effect at once.)
+   */
+  avatar: 'public, max-age=86400, s-maxage=3600',
 } as const

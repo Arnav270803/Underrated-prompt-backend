@@ -41,6 +41,8 @@ describe('access', () => {
       ['POST', `/api/admin/prompts/${id}/remove`, { reason: 'nope nope' }],
       ['GET', '/api/admin/reports'],
       ['POST', '/api/admin/reports/1/resolve', { action: 'dismiss' }],
+      ['GET', '/api/admin/avatars'],
+      ['POST', '/api/admin/users/plain/remove-avatar'],
       ['POST', '/api/admin/users/plain/ban', {}],
       ['POST', '/api/admin/users/plain/unban'],
     ]
@@ -223,6 +225,8 @@ describe('with an admin list', () => {
       ['POST', `/api/admin/prompts/${id}/remove`, { reason: 'nope nope' }],
       ['GET', '/api/admin/reports'],
       ['POST', '/api/admin/reports/1/resolve', { action: 'dismiss' }],
+      ['GET', '/api/admin/avatars'],
+      ['POST', '/api/admin/users/maker/remove-avatar'],
       ['POST', '/api/admin/users/maker/ban', {}],
       ['POST', '/api/admin/users/maker/unban'],
     ]

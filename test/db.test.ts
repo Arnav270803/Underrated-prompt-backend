@@ -105,7 +105,8 @@ describe('migrations', () => {
         await old.query(`INSERT INTO ${table} (prompt_id, ${at}, 4, 3, 10)`)
       }
 
-      expect((await migrate(old)).applied).toEqual(['0004_impressions_and_used.sql'])
+      const { applied } = await migrate(old)
+      expect(applied[0]).toBe('0004_impressions_and_used.sql')
       const { rows } = await old.query<{ prompt_id: string; used: number; impressions: number; likes: number }>(
         'SELECT prompt_id, used, impressions, likes FROM prompt_stats ORDER BY prompt_id',
       )
@@ -135,6 +136,42 @@ describe('migrations', () => {
       expect((await countTallies(old, new Date('2026-11-14T10:05:00Z'))).tallies).toBe(1)
       const quiet = await old.query(`SELECT used, views FROM prompt_stats WHERE prompt_id = 'Quiet00001'`)
       expect(quiet.rows).toEqual([{ used: 1, views: 1 }])
+    } finally {
+      await old.close()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('0005 gives nobody a picture, and the code before it still works', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'up-migrations-'))
+    const all = new URL('../migrations/', import.meta.url)
+    for (const file of (await readdir(all)).filter((name) => /^000[1234]_/.test(name))) {
+      await copyFile(new URL(file, all), join(dir, file))
+    }
+    const old = await createTestDb({ dir })
+    const insert = (handle: string) =>
+      old.query(
+        `INSERT INTO users (cognito_sub, email, handle, display_name, bio, links, created_at, updated_at)
+         VALUES ($1, $1 || '@example.com', $1, 'Old', '', '{}', now(), now())`,
+        [handle],
+      )
+    try {
+      await insert('before')
+      expect((await migrate(old)).applied).toEqual(['0005_avatars.sql'])
+      // What the previous code goes on doing while a deploy is on.
+      await insert('meanwhile')
+      await old.query(`UPDATE users SET bio = 'Edited' WHERE handle = 'before'`)
+      const { rows } = await old.query('SELECT handle, bio, avatar, avatar_live, avatar_at FROM users ORDER BY handle')
+      const none = { avatar: null, avatar_live: null, avatar_at: null }
+      expect(rows).toEqual([
+        { handle: 'before', bio: 'Edited', ...none },
+        { handle: 'meanwhile', bio: '', ...none },
+      ])
+      // Only a plain file name: never a path.
+      for (const name of ['../k7Qp2xRm4T.webp', 'k7Qp2xRm4T.svg', 'k7Qp2xRm4T.webp/x', 'incoming.webp', '']) {
+        await expect(old.query('UPDATE users SET avatar = $1', [name]), name).rejects.toThrow(/check constraint/)
+      }
+      await old.query(`UPDATE users SET avatar = 'k7Qp2xRm4T.webp', avatar_live = 'Zz00000000.jpg'`)
     } finally {
       await old.close()
       await rm(dir, { recursive: true, force: true })

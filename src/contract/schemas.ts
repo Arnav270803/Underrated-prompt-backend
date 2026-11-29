@@ -110,6 +110,14 @@ export const promptRequest = z.object({
   settings: z.string().trim().max(L.settings, 'Keep settings to one short line').default(''),
 })
 
+/**
+ * A creator's own picture, in two steps: ask for an upload form (POST), send the file through it, then say it's there
+ * (PUT). Both name the kind of file the browser made: WebP, or JPEG where it can't make WebP.
+ */
+export const avatarRequest = z.object({
+  contentType: z.enum(IMAGE_LIMITS.contentTypes, { message: 'Pictures must be WebP or JPEG' }).default('image/webp'),
+})
+
 /** Removing a published prompt: the creator sees the reason, so one is required. */
 export const moderationRequest = z.object({
   reason: z.string().trim().min(3, 'Give a short reason').max(L.moderationReason),
@@ -143,7 +151,18 @@ export const statsSchema = z.object({
   used: int,
 })
 
-export const authorSchema = z.object({ handle: z.string(), displayName: z.string() })
+/** A creator's counters, over every approved prompt of theirs. */
+export const creatorTotalsSchema = statsSchema.extend({ prompts: int })
+
+/** A category's share of a creator's prompts, in whole percent. */
+export const makesShareSchema = z.object({ type: z.enum(PROMPT_TYPES), percent: int.max(100) })
+
+export const authorSchema = z.object({
+  handle: z.string(),
+  displayName: z.string(),
+  /** Their picture. Left out when they have none (the site then draws the mark made from their handle). */
+  avatarUrl: z.string().optional(),
+})
 
 export const publicImageSchema = z.object({
   id: imageIdSchema,
@@ -186,6 +205,8 @@ export const profileSchema = z.object({
   bio: z.string(),
   links: z.array(z.string()),
   joinedAt: z.iso.datetime(),
+  /** Their picture, or null. In your own profile it may be a short-lived private link, until the site has it. */
+  avatarUrl: z.string().nullable(),
 })
 
 /* ---------------------------------------------------------------- responses */
@@ -229,6 +250,13 @@ export const uploadSlotResponse = z.object({
   thumb: presignedPostSchema,
 })
 
+/** A signed form for one picture: it fixes the file's name, type and biggest size. */
+export const avatarSlotResponse = z.object({
+  contentType: z.enum(IMAGE_LIMITS.contentTypes),
+  expiresAt: z.iso.datetime(),
+  upload: presignedPostSchema,
+})
+
 export const submissionSchema = promptDetailSchema.omit({ publishedAt: true }).extend({
   status: z.enum(PROMPT_STATUSES),
   rejectReason: z.string().nullable(),
@@ -269,6 +297,19 @@ export const reportItemSchema = z.object({
 
 export const reportsResponse = z.object({ items: z.array(reportItemSchema) })
 
+/** Creators' pictures, newest first (admin). */
+export const avatarsResponse = z.object({
+  items: z.array(
+    z.object({
+      handle: z.string(),
+      displayName: z.string(),
+      avatarUrl: z.string(),
+      changedAt: z.iso.datetime(),
+      banned: z.boolean(),
+    }),
+  ),
+})
+
 export const healthResponse = z.object({
   ok: z.literal(true),
   surface: z.string(),
@@ -295,6 +336,7 @@ export type PromptImageRequest = z.input<typeof promptImageRequest>
 export type PromptRequest = z.input<typeof promptRequest>
 export type PromptInput = z.output<typeof promptRequest>
 export type ProfileInput = z.output<typeof profileRequest>
+export type AvatarRequest = z.input<typeof avatarRequest>
 export type UploadRequest = z.input<typeof uploadRequest>
 export type RejectRequest = z.input<typeof rejectRequest>
 
@@ -311,6 +353,7 @@ export type MeResponse = z.infer<typeof meResponse>
 export type HandleResponse = z.infer<typeof handleResponse>
 export type PresignedPost = z.infer<typeof presignedPostSchema>
 export type UploadSlotResponse = z.infer<typeof uploadSlotResponse>
+export type AvatarSlotResponse = z.infer<typeof avatarSlotResponse>
 export type Submission = z.infer<typeof submissionSchema>
 export type MySubmissionsResponse = z.infer<typeof mySubmissionsResponse>
 export type SimilarPrompt = z.infer<typeof similarPromptSchema>
@@ -318,5 +361,6 @@ export type QueueItem = z.infer<typeof queueItemSchema>
 export type QueueResponse = z.infer<typeof queueResponse>
 export type ReportItem = z.infer<typeof reportItemSchema>
 export type ReportsResponse = z.infer<typeof reportsResponse>
+export type AvatarsResponse = z.infer<typeof avatarsResponse>
 export type HealthResponse = z.infer<typeof healthResponse>
 export type ErrorResponse = z.infer<typeof errorResponse>

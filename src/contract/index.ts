@@ -3,6 +3,7 @@
  * This folder depends only on `zod`, so `npm run sync:contract` can copy it into the frontend as-is.
  */
 export * from './catalog'
+export * from './creator'
 export * from './errors'
 export * from './files'
 export * from './limits'

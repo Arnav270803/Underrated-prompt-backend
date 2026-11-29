@@ -19,6 +19,8 @@ export const RATE_LIMITS = {
   countedPerVisitor: { day: 2000 },
   reportsPerVisitor: { day: 5 },
   uploadsPerUser: { hour: 20, day: 60 },
+  /** A creator's picture: upload forms handed out, and pictures put to use (each at most this often). */
+  avatarsPerUser: { hour: 6, day: 15 },
   submissionsPerUser: { day: 5, pending: 3 },
   handleChangeDays: 14,
   requestBodyBytes: 64 * 1024,
@@ -53,6 +55,8 @@ export const PUBLISHER = {
   /** Only the last 24 hours are read (Trending's "Today"). Impressions fill this table fast, so it stays short. */
   hourlyStatsKeepDays: 2,
   outboxBatch: 500,
+  /** Creator pages written at a time: their cards and counters are read together. */
+  creatorBatch: 100,
   /** Tally rows counted per run at most, so a run stays short even after an outage... */
   tallyBatch: 250_000,
   /** ...and batches of impressions and uses (up to 50 of them each). */

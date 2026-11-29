@@ -358,6 +358,9 @@ export interface CreatorRow {
   bio: string
   links: string[]
   created_at: Date
+  /** The picture they chose, and the one on the site: a file name, or null. */
+  avatar: string | null
+  avatar_live: string | null
   last_published: Date | null
 }
 
@@ -365,7 +368,7 @@ export interface CreatorRow {
 export async function creatorsById(q: Queryable, ids: string[]): Promise<CreatorRow[]> {
   if (!ids.length) return []
   const { rows } = await q.query<CreatorRow>(
-    `SELECT u.id, u.handle, u.display_name, u.bio, u.links, u.created_at,
+    `SELECT u.id, u.handle, u.display_name, u.bio, u.links, u.created_at, u.avatar, u.avatar_live,
             (SELECT max(p.published_at) FROM prompts p
              WHERE p.author_id = u.id AND p.status = 'published' AND p.live_at IS NOT NULL) AS last_published
      FROM users u WHERE u.id = ANY($1::uuid[])`,
@@ -379,6 +382,26 @@ export async function creatorIdsWithPublished(q: Queryable): Promise<string[]> {
     `SELECT DISTINCT author_id FROM prompts WHERE status = 'published' AND live_at IS NOT NULL`,
   )
   return rows.map((r) => r.author_id)
+}
+
+/** Creators with a live prompt whose counters have changed since `since`: their totals may have, too. */
+export async function creatorIdsWithNewStats(q: Queryable, since: Date): Promise<string[]> {
+  const { rows } = await q.query<{ author_id: string }>(
+    `SELECT DISTINCT p.author_id FROM prompt_stats s JOIN prompts p ON p.id = s.prompt_id
+     WHERE s.updated_at >= $1 AND p.status = 'published' AND p.live_at IS NOT NULL`,
+    [since],
+  )
+  return rows.map((r) => r.author_id)
+}
+
+/** Every picture that should be on the site: those of creators with something live. */
+export async function publishedAvatarRefs(q: Queryable): Promise<Array<{ id: string; avatar_live: string }>> {
+  const { rows } = await q.query<{ id: string; avatar_live: string }>(
+    `SELECT u.id, u.avatar_live FROM users u
+     WHERE u.avatar_live IS NOT NULL AND EXISTS (
+       SELECT 1 FROM prompts p WHERE p.author_id = u.id AND p.status = 'published' AND p.live_at IS NOT NULL)`,
+  )
+  return rows
 }
 
 export async function authorOfPrompts(q: Queryable, promptIds: string[]): Promise<string[]> {

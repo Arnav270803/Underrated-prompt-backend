@@ -1,7 +1,9 @@
 /** Turns database rows into the shapes the API returns and the publisher writes. */
 import type { PromptType } from '../contract/catalog'
+import type { CreatorItem } from '../contract/creator'
 import { FILE_PATHS } from '../contract/files'
 import type { Card, Profile, PromptDetail, PublicImage, Stats, Submission } from '../contract/schemas'
+import { avatarFolder, avatarKey } from '../core/avatar'
 import { IMAGE_FORMATS, type ImageFormat } from '../core/image'
 import { UPLOADS } from '../core/limits'
 import { toIso } from '../core/time'
@@ -16,14 +18,34 @@ const optional = (value: string | null | undefined) => (value ? value : undefine
 /** A prompt nobody has seen, used, liked or copied yet. */
 export const NO_STATS: Stats = { likes: 0, copies: 0, impressions: 0, used: 0 }
 
-export function toProfile(user: Pick<UserRow, 'handle' | 'display_name' | 'bio' | 'links' | 'created_at'>): Profile {
+/** Where a creator's picture is on the site. */
+function publicAvatarUrl(storage: Storage, userId: string, file: string): string {
+  return storage.publicUrl(FILE_PATHS.avatar(avatarFolder(userId), file))
+}
+
+/** What everyone sees of a creator: their picture once the publisher has put it out. */
+export function toProfile(
+  user: Pick<UserRow, 'id' | 'handle' | 'display_name' | 'bio' | 'links' | 'created_at' | 'avatar_live'>,
+  storage: Storage,
+): Profile {
   return {
     handle: user.handle,
     displayName: user.display_name,
     bio: user.bio,
     links: user.links,
     joinedAt: toIso(user.created_at),
+    avatarUrl: user.avatar_live ? publicAvatarUrl(storage, user.id, user.avatar_live) : null,
   }
+}
+
+/** A creator's own profile: the picture they chose, at once. Until it's out, through a short-lived private link. */
+export async function toOwnProfile(user: UserRow, storage: Storage): Promise<Profile> {
+  const profile = toProfile(user, storage)
+  if (user.avatar === user.avatar_live) return profile
+  const avatarUrl = user.avatar
+    ? await storage.presignGet(avatarKey(user.id, user.avatar), UPLOADS.privateLinkSeconds)
+    : null
+  return { ...profile, avatarUrl }
 }
 
 export function publicImageUrls(storage: Storage, promptId: string, imageId: string, format: ImageFormat) {
@@ -55,8 +77,22 @@ export function toCard(row: CardRow, storage: Storage): Card {
     tags: row.tags,
     images,
     sampleOutput: optional(row.sample_output),
-    author: { handle: row.handle, displayName: row.display_name },
+    author: {
+      handle: row.handle,
+      displayName: row.display_name,
+      avatarUrl: row.avatar_live ? publicAvatarUrl(storage, row.author_id, row.avatar_live) : undefined,
+    },
     publishedAt: toIso(row.published_at),
+  }
+}
+
+/** What a creator's pass needs to know about one of their prompts (src/contract/creator.ts). */
+export function toCreatorItem(row: CardRow, stats: Stats | undefined): CreatorItem {
+  return {
+    type: row.type as PromptType,
+    variables: row.variables,
+    showsResult: Boolean(row.sample_output) || row.images.some((image) => image.role === 'result'),
+    stats: stats ?? NO_STATS,
   }
 }
 

@@ -10,6 +10,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { Config } from '../config'
 import { ERROR_CODES } from '../contract/errors'
 import {
+  avatarRequest,
   banRequest,
   handleSchema,
   heartbeatRequest,
@@ -186,6 +187,15 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
       c.json(await s.profiles.update(c.get('identity'), await readJson(c, profileRequest))),
     )
     app.get('/api/me/prompts', signedIn, async (c) => c.json(await s.prompts.listMine(c.get('identity'))))
+    app.post('/api/me/avatar', signedIn, async (c) => {
+      const { contentType } = await readJson(c, avatarRequest)
+      return c.json(await s.avatars.createSlot(c.get('identity'), contentType), 201)
+    })
+    app.put('/api/me/avatar', signedIn, async (c) => {
+      const { contentType } = await readJson(c, avatarRequest)
+      return c.json(await s.avatars.set(c.get('identity'), contentType))
+    })
+    app.delete('/api/me/avatar', signedIn, async (c) => c.json(await s.avatars.remove(c.get('identity'))))
     app.get('/api/handles/:handle', signedIn, async (c) =>
       c.json(await s.profiles.checkHandle(c.get('identity'), c.req.param('handle'))),
     )
@@ -225,6 +235,10 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
       const { action } = await readJson(c, resolveReportRequest)
       return c.json(await s.moderation.resolveReport(c.get('identity'), id, action))
     })
+    app.get('/api/admin/avatars', signedIn, admin, async (c) => c.json(await s.moderation.avatars(c.get('identity'))))
+    app.post('/api/admin/users/:handle/remove-avatar', signedIn, admin, async (c) =>
+      c.json(await s.moderation.removeAvatar(c.get('identity'), parse(handleSchema, c.req.param('handle')))),
+    )
     app.post('/api/admin/users/:handle/ban', signedIn, admin, async (c) => {
       const handle = parse(handleSchema, c.req.param('handle'))
       const { reason } = await readJson(c, banRequest)

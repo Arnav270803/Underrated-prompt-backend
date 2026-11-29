@@ -7,10 +7,12 @@
  *     [--api-url https://<id>.execute-api.us-east-1.amazonaws.com]   also check the raw API refuses direct calls
  *
  * It reads the public files, registers a browser, reports an impression and a use (which must not count), likes and
- * copies, checks the admin API refuses anonymous callers, then signs in, creates a profile, uploads an image, submits a prompt, checks it stays off every
- * public file and that the creator can't use the admin API, approves it, waits for the publisher, checks it's
- * live everywhere, likes it, checks the counter, and finally removes it again. A second prompt is rejected
- * without a reason and deleted by its creator.
+ * copies, checks the picture upload and the admin API refuse anonymous callers, then signs in, creates a profile,
+ * uploads an image, submits a prompt, checks it stays off every public file and that the creator can't use the admin
+ * API, approves it, waits for the publisher, checks it's live everywhere, likes it, checks the counter, and finally
+ * removes it again. A second prompt is rejected without a reason and deleted by its creator. Along the way the creator
+ * sends a picture: locally it goes all the way onto the site and off again; on a deployed site it stops at the upload,
+ * so it never touches the real picture of whoever's token it runs with.
  *
  * Its browser says it's the smoke test (TEST_CLIENT_TOKEN in its user agent): the server registers it, so the like
  * and copy routes can be tried, but never counts it as a visitor, as live, or in a prompt's impressions, uses and
@@ -18,7 +20,9 @@
  */
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { AVATAR_LIMITS } from '../src/contract/limits'
 import { TEST_CLIENT_TOKEN } from '../src/core/ip'
+import { webpBytes } from '../test/helpers/images'
 
 const args = process.argv.slice(2)
 const flag = (name: string) => {
@@ -135,6 +139,26 @@ if (first) check((await file(`data/p/${first.id}.json`))?.prompt?.id === first.i
 // A new site has no prompts yet: its feeds exist, empty.
 else console.log('       (no prompts live yet: the prompt page, like and copy checks need one)')
 check(Array.isArray((await file('data/search/index.json'))?.items), 'search index')
+if (first) {
+  // The creator's pass: totals over all their approved prompts, what they make, badges.
+  const creator = await file(`data/u/${first.author.handle}.json`)
+  const { totals, makes, badges, prompts } = creator ?? {}
+  check(
+    ['prompts', 'likes', 'copies', 'impressions', 'used'].every((key) => Number.isInteger(totals?.[key])) &&
+      totals.prompts === prompts?.length,
+    'creator file: totals of their approved prompts',
+    totals,
+  )
+  check(
+    makes?.reduce((sum: number, share: { percent: number }) => sum + share.percent, 0) === 100 &&
+      Array.isArray(badges) &&
+      badges.length <= 3,
+    'creator file: what they make, badges',
+    { makes, badges },
+  )
+  const pictures = [creator?.profile?.avatarUrl, first.author.avatarUrl].filter(Boolean)
+  for (const url of new Set(pictures)) check((await fetch(`${base}${url}`)).ok, 'their picture is public', url)
+}
 
 /* ---------------------------------------------------------------- anonymous */
 // Locally nothing else visits, so the Visitors total must be the same before and after the smoke test's heartbeat.
@@ -177,11 +201,17 @@ if (first) {
   check((await call('DELETE', `/api/prompts/${first.id}/like`)).json?.liked === false, 'unlike')
   check((await call('POST', `/api/prompts/${first.id}/copy`)).status === 200, 'copy')
 }
-// The admin API needs a signed-in admin: anonymous callers get 401 (from API Gateway in AWS).
+// A creator's picture needs sign-in, and the admin API a signed-in admin: anonymous callers get 401 (from API Gateway
+// in AWS).
 for (const [method, path] of [
+  ['POST', '/api/me/avatar'],
+  ['PUT', '/api/me/avatar'],
+  ['DELETE', '/api/me/avatar'],
   ['GET', '/api/admin/queue'],
   ['POST', '/api/admin/prompts/ZZZZZZZZZZ/approve'],
   ['GET', '/api/admin/reports'],
+  ['GET', '/api/admin/avatars'],
+  ['POST', '/api/admin/users/nobody.here/remove-avatar'],
 ] as const) {
   const res = await call(method, path)
   check(res.status === 401, `${method} ${path} refused when signed out`, res.status)
@@ -201,19 +231,34 @@ if (!creator || !admin) {
     check(created.status === 201, 'profile created', created.json)
   }
 
+  /** Sends a file through a signed upload form. */
+  const post = async (target: { url: string; fields: Record<string, string> }, bytes: Uint8Array) => {
+    const form = new FormData()
+    for (const [key, value] of Object.entries(target.fields)) form.append(key, value)
+    form.append('file', new Blob([new Uint8Array(bytes)]))
+    const url = target.url.startsWith('http') ? target.url : `${base}${target.url}`
+    return (await fetch(url, { method: 'POST', body: form })).status
+  }
+  const sent = (status: number) => status === 204 || status === 201 || status === 200
+
+  // Their picture: the form takes one of the right size and refuses one that is too large.
+  const form = await call('POST', '/api/me/avatar', { token: creator })
+  if (check(form.status === 201, 'picture upload form', form.json)) {
+    const { side, maxBytes } = AVATAR_LIMITS
+    const large = await post(form.json.upload, webpBytes('VP8', side, side, { size: maxBytes + 1 }))
+    check(large >= 400, 'a picture over the size limit is refused by the form', large)
+    const status = await post(form.json.upload, webpBytes('VP8', side, side, { size: 4000 }))
+    check(sent(status), 'picture uploaded', status)
+  }
+
   const slot = await call('POST', '/api/uploads', { token: creator })
   check(slot.status === 201, 'upload slot', slot.json)
   const image = new Uint8Array(
     await readFile(new URL('../src/dev/seed/images/cinematic-portrait.webp', import.meta.url)),
   )
   for (const size of ['full', 'thumb'] as const) {
-    const target = slot.json[size]
-    const form = new FormData()
-    for (const [key, value] of Object.entries(target.fields as Record<string, string>)) form.append(key, value)
-    form.append('file', new Blob([image], { type: 'image/webp' }), `${size}.webp`)
-    const url = target.url.startsWith('http') ? target.url : `${base}${target.url}`
-    const res = await fetch(url, { method: 'POST', body: form })
-    check(res.status === 204 || res.status === 201 || res.status === 200, `upload ${size} image`, res.status)
+    const status = await post(slot.json[size], image)
+    check(sent(status), `upload ${size} image`, status)
   }
 
   const submitted = await call('POST', '/api/prompts', {
@@ -277,6 +322,21 @@ if (!creator || !admin) {
       local ? 30 : 180,
     )
     check(Boolean(counted), 'like shows in the counters file')
+
+    // Their picture, onto the site and off it again (locally: on a deployed site it would be somebody's real one).
+    if (local) {
+      const handle = live.prompt.author.handle as string
+      const avatarUrl = async () => (await file(`data/u/${handle}.json`))?.profile?.avatarUrl as string | null
+      check((await call('PUT', '/api/me/avatar', { token: creator })).status === 200, 'picture set')
+      const shown = await waitFor('picture on the site', avatarUrl, 30)
+      check(Boolean(shown) && (await fetch(`${base}${shown}`)).ok, 'picture is public', shown)
+      check((await file(`data/p/${id}.json`))?.prompt?.author?.avatarUrl === shown, 'picture on their prompt')
+      const path = `/api/admin/users/${handle}/remove-avatar`
+      check((await call('POST', path, { token: creator })).status === 403, 'a creator cannot remove pictures')
+      check((await call('POST', path, { token: admin })).status === 200, 'the admin can')
+      const taken = await waitFor('picture gone', async () => (await avatarUrl()) === null, 30)
+      check(Boolean(taken) && !(await fetch(`${base}${shown}`)).ok, 'picture taken down')
+    }
   }
 
   const removed = await call('POST', `/api/admin/prompts/${id}/remove`, {

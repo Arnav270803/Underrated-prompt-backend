@@ -1,8 +1,9 @@
 /**
- * Admin actions: the review queue (with the originality check), approve, reject, remove, reports, bans.
+ * Admin actions: the review queue (with the originality check), approve, reject, remove, reports, creators' pictures,
+ * bans.
  * Every action is written to admin_log.
  */
-import type { QueueResponse, ReportsResponse } from '../contract/schemas'
+import type { AvatarsResponse, QueueResponse, ReportsResponse } from '../contract/schemas'
 import { fail } from '../core/errors'
 import { RANKING } from '../core/limits'
 import { toIso } from '../core/time'
@@ -19,14 +20,16 @@ import {
   similarPublished,
 } from '../db/sql/prompts'
 import { ensureStatsRow, insertOutbox } from '../db/sql/publishing'
-import { setUserBan } from '../db/sql/users'
+import { findUserByHandle, setUserBan, usersWithAvatar } from '../db/sql/users'
 import { requireAdmin } from './accounts'
+import { changeAvatar, discardAvatar } from './avatars'
 import type { Deps, Identity } from './types'
-import { NO_STATS, toCard, toSubmission } from './views'
+import { NO_STATS, toCard, toOwnProfile, toSubmission } from './views'
 
 const QUEUE_SIZE = 50
+const AVATARS_SHOWN = 100
 
-export function createModerationService({ db, storage, clock }: Deps) {
+export function createModerationService({ db, storage, clock, log }: Deps) {
   return {
     async queue(identity: Identity): Promise<QueueResponse> {
       requireAdmin(identity)
@@ -168,6 +171,47 @@ export function createModerationService({ db, storage, clock }: Deps) {
           now,
         })
       })
+      return { ok: true }
+    },
+
+    /** Creators' pictures, newest first: they go up without a review, so this is where the admin sees them. */
+    async avatars(identity: Identity): Promise<AvatarsResponse> {
+      requireAdmin(identity)
+      const users = await usersWithAvatar(db, AVATARS_SHOWN)
+      return {
+        items: await Promise.all(
+          users.map(async (user) => ({
+            handle: user.handle,
+            displayName: user.display_name,
+            // As the creator sees it: the picture they chose, on the site yet or not.
+            avatarUrl: (await toOwnProfile(user, storage)).avatarUrl!,
+            changedAt: toIso(user.avatar_at!),
+            banned: Boolean(user.banned_at),
+          })),
+        ),
+      }
+    },
+
+    /** Takes a creator's picture down; their pass goes back to the generated mark. They can choose another one. */
+    async removeAvatar(identity: Identity, handle: string): Promise<{ ok: true }> {
+      requireAdmin(identity)
+      const now = clock()
+      const removed = await db.tx(async (q) => {
+        const user = await findUserByHandle(q, handle)
+        if (!user) throw fail.notFound('No creator with that handle.')
+        if (!user.avatar) throw fail.conflict('That creator has no picture.')
+        const { before } = await changeAvatar(q, user.id, null, now, { takedown: true })
+        await logAdminAction(q, {
+          actorSub: identity.sub,
+          action: 'remove-avatar',
+          targetType: 'user',
+          targetId: user.handle,
+          detail: { avatar: before },
+          now,
+        })
+        return { userId: user.id, before }
+      })
+      await discardAvatar({ storage, log }, removed.userId, removed.before)
       return { ok: true }
     },
 

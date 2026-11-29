@@ -11,6 +11,10 @@ export interface UserRow {
   handle_changed_at: Date | null
   banned_at: Date | null
   ban_reason: string | null
+  /** The picture they chose, and the one the public files show (the publisher puts it out): a file name, or null. */
+  avatar: string | null
+  avatar_live: string | null
+  avatar_at: Date | null
   created_at: Date
 }
 
@@ -57,6 +61,39 @@ export async function updateUserProfile(
     [id, profile.handle, profile.displayName, profile.bio, profile.links, profile.handleChangedAt, profile.now],
   )
   return rows[0]!
+}
+
+/**
+ * Sets a creator's picture (or, with null, takes it away). Returns the row as it is now and the picture it had before,
+ * which is read and replaced in one go: two changes at once can't both think they replaced the same one.
+ */
+export async function setUserAvatar(
+  q: Queryable,
+  id: string,
+  avatar: string | null,
+  now: Date,
+): Promise<{ user: UserRow; before: string | null }> {
+  const { rows } = await q.query<UserRow & { avatar_before: string | null }>(
+    `UPDATE users SET avatar = $2, avatar_at = $3, updated_at = $3 WHERE id = $1
+     RETURNING users.*, old.avatar AS avatar_before`,
+    [id, avatar, now],
+  )
+  const { avatar_before, ...user } = rows[0]!
+  return { user, before: avatar_before }
+}
+
+/** The publisher has put this picture out (null: taken it down), so public files may show it. */
+export async function markAvatarLive(q: Queryable, id: string, avatar: string | null): Promise<void> {
+  await q.query('UPDATE users SET avatar_live = $2 WHERE id = $1', [id, avatar])
+}
+
+/** Creators with a picture, newest first (for the admin: pictures go up without a review). */
+export async function usersWithAvatar(q: Queryable, limit: number): Promise<UserRow[]> {
+  const { rows } = await q.query<UserRow>(
+    'SELECT * FROM users WHERE avatar IS NOT NULL ORDER BY avatar_at DESC, id LIMIT $1',
+    [limit],
+  )
+  return rows
 }
 
 export async function setUserBan(

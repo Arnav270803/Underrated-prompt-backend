@@ -4,7 +4,15 @@
  */
 import { z } from 'zod'
 import { SORT_KEYS, type SortKey, TREND_WINDOWS, type TrendWindow, TYPE_FILTERS, type TypeFilter } from './catalog'
-import { cardSchema, profileSchema, promptDetailSchema, promptIdSchema } from './schemas'
+import { BADGE_IDS, MAX_BADGES } from './creator'
+import {
+  cardSchema,
+  creatorTotalsSchema,
+  makesShareSchema,
+  profileSchema,
+  promptDetailSchema,
+  promptIdSchema,
+} from './schemas'
 
 const int = z.number().int().nonnegative()
 const envelope = { v: z.literal(1), generatedAt: z.iso.datetime() }
@@ -47,6 +55,15 @@ export const siteStatsFileSchema = z.object({ ...envelope, visitors: int, live: 
 export const creatorFileSchema = z.object({
   ...envelope,
   profile: profileSchema,
+  /**
+   * Sums over every prompt below. Rewritten with any change to the creator or a prompt of theirs, and once an hour if
+   * the counters moved (the counters file above is fresher; the app shows whichever is higher).
+   */
+  totals: creatorTotalsSchema,
+  /** The share of each category, biggest first. */
+  makes: z.array(makesShareSchema),
+  /** The badges their pass shows (src/contract/creator.ts has the rules). */
+  badges: z.array(z.enum(BADGE_IDS)).max(MAX_BADGES),
   prompts: z.array(cardSchema),
 })
 
@@ -75,4 +92,8 @@ export const FILE_PATHS = {
   sitemap: 'sitemap.xml',
   image: (promptId: string, imageId: string, size: 'full' | 'thumb', extension: 'webp' | 'jpg' = 'webp') =>
     `img/${promptId}/${imageId}${size === 'thumb' ? '-t' : ''}.${extension}`,
+  /** A creator's picture. A new picture gets a new name; the folder stays theirs. */
+  avatar: (folder: string, file: string) => `img/avatars/${folder}/${file}`,
+  /** The folder with a creator's picture in it: the one the site shows, and no other. */
+  avatarFolder: (folder: string) => `img/avatars/${folder}/`,
 } as const

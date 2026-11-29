@@ -13,16 +13,17 @@ import { insertOutbox } from '../db/sql/publishing'
 import { countPublishedByAuthor, findUserByHandle, findUserBySub, insertUser, updateUserProfile } from '../db/sql/users'
 import { requireProfile } from './accounts'
 import type { Deps, Identity } from './types'
-import { toProfile } from './views'
+import { toOwnProfile } from './views'
 
 const TAKEN = 'That handle is taken. Try another one.'
 const RESERVED = 'That handle is reserved. Try another one.'
 
-export function createProfileService({ db, clock }: Deps) {
+export function createProfileService({ db, storage, clock }: Deps) {
   return {
     async me(identity: Identity): Promise<MeResponse> {
       const user = await findUserBySub(db, identity.sub)
-      return { profile: user ? toProfile(user) : null, isAdmin: identity.isAdmin, banned: Boolean(user?.banned_at) }
+      const profile = user ? await toOwnProfile(user, storage) : null
+      return { profile, isAdmin: identity.isAdmin, banned: Boolean(user?.banned_at) }
     },
 
     async checkHandle(identity: Identity, raw: string): Promise<HandleResponse> {
@@ -47,7 +48,7 @@ export function createProfileService({ db, clock }: Deps) {
           links: input.links,
           now: clock(),
         })
-        return toProfile(user)
+        return await toOwnProfile(user, storage)
       } catch (error) {
         if (!isUniqueViolation(error)) throw error
         if (await findUserBySub(db, identity.sub)) throw fail.conflict('You already have a profile.')
@@ -91,7 +92,7 @@ export function createProfileService({ db, clock }: Deps) {
           if (changed && (await countPublishedByAuthor(q, user.id)) > 0) {
             await insertOutbox(q, 'author', user.id, { oldHandle: user.handle, cards })
           }
-          return toProfile(updated)
+          return toOwnProfile(updated, storage)
         })
       } catch (error) {
         if (isUniqueViolation(error)) throw fail.conflict(TAKEN, { handle: TAKEN })
