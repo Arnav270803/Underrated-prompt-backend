@@ -11,6 +11,7 @@ How to deploy and run the backend in AWS. Everything here happens in `us-east-1`
 - [Launch](#launch)
 - [Making someone an admin](#making-someone-an-admin)
 - [Creators' photos](#creators-photos)
+- [Importing Admin choice content](#importing-admin-choice-content)
 - [Alarms and what to do](#alarms-and-what-to-do)
 - [Kill switch](#kill-switch)
 - [Running SQL by hand](#running-sql-by-hand)
@@ -169,6 +170,34 @@ SELECT 'author', id::text, jsonb_build_object('oldHandle', handle, 'cards', true
 
 ---
 
+## Importing Admin choice content
+
+Posts the prompts and skills in `scripts/admin-choice/catalogs` as `@underrated`, credited and marked as Admin choice (docs/ARCHITECTURE.md §4.9). Each text comes from GitHub at a pinned commit, so the machine needs the internet; nothing is kept but the manifest.
+
+```sh
+npm run import:admin-choice -- --dry-run        # reads and checks everything (about half a minute), writes only the manifest
+npm run import:admin-choice -- --server http://localhost:8787    # into a running `npm run dev`
+npm run import:admin-choice                     # into .data/pglite (stop `npm run dev` first) or DATABASE_URL
+
+npm run import:admin-choice -- --aws            # into production; add --yes to skip the question
+```
+
+**In production:**
+
+1. Deploy the backend first (it brings migration 0007 and the Lambda's `import` action; the script refuses to start without them), then the frontend.
+2. `npm run import:admin-choice -- --aws --yes` from this folder. It needs nothing set: it uses the AWS CLI profile `underrated` (`AWS_PROFILE` is ignored) and only the account in `.deploy` (see *Before the first deploy*), and finds the `migrate` Lambda in the data stack's outputs. That Lambda writes, as the `migrator` role; no password, token or sign-in is involved. The profile needs `lambda:InvokeFunction` on it, `cloudformation:DescribeStacks` and `sts:GetCallerIdentity`.
+3. The publisher has everything on the site within a minute or two. Commit the manifest it wrote.
+
+Running it again is safe, also after a failure halfway: nothing is posted twice (ARCHITECTURE §4.9 has the rules). The manifest counts each outcome: `created`, `updated`, `unchanged`, `removed` (taken down here: it stays down), `duplicate` (the text is on the site already), `failed` (the reason is beside it).
+
+**Adding or changing something:** put it in the catalog, give it an entry in `sources.ts` (its commit, its file, how to cut it out), and look at `--dry-run --only "its title"`. A newer commit in `sources.ts` updates what is on the site on the next run. An entry that is taken out of the catalog stays on the site until the admin removes it.
+
+**Taking something down, or giving a better credit:** on its page, or under **Admin → Admin choice**. Both survive the next import.
+
+The site's own account can't be signed in to, and isn't in Cognito. To see it: `SELECT handle, display_name, created_at FROM users WHERE cognito_sub = 'site:underrated';`
+
+---
+
 ## Alarms and what to do
 
 | Alarm | Means | Do |
@@ -218,6 +247,10 @@ SELECT day, count(*) AS browsers, sum(cardinality(seen)) AS impressions, sum(car
   FROM counted_today GROUP BY day;   -- what browsers were counted for today (emptied daily)
 SELECT prompt_id, impressions, used, impressions + 50 * used AS points, likes, copies
   FROM prompt_stats ORDER BY points DESC LIMIT 20;
+SELECT s.name, t.impressions, t.used FROM skills s JOIN skill_stats t ON t.skill_id = s.id
+  ORDER BY t.impressions + 50 * t.used DESC LIMIT 20;
+SELECT title, credit_authors, credit_license, admin_choice FROM prompts WHERE import_key IS NOT NULL LIMIT 20;
+                                     -- what the import posted (skills: name instead of title)
 SELECT unique_visitors, live, updated_at FROM site_stats;  -- what the header shows (data/stats/site.json): unique
                                      -- visitors ever, and browsers here now. (`visitors` is the total from before
                                      -- migration 0006, repeat visits and all: kept, not shown.)
@@ -229,7 +262,7 @@ SELECT counted_at::date AS day, count(*) AS new_visitors FROM visitors
  WHERE counted_at IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT 14;
 ```
 
-Without CloudShell, the migrate Lambda answers one read-only question: which prompts exist, in which state (IDs, types, status, live or not; nothing private). Every `published` prompt that is `live` must be on the All list (`data/feed/popular/all/*.json`) and on its type's list.
+Without CloudShell, the migrate Lambda answers one read-only question: which prompts and skills exist, in which state (IDs, types, status, live or not, Admin choice or not; nothing private). Every `published` prompt that is `live` must be on the All list (`data/feed/popular/all/*.json`) and on its type's list.
 
 ```sh
 aws lambda invoke --profile underrated --region us-east-1 --function-name <MigrateFunctionName> \
@@ -283,6 +316,7 @@ npm run dev              # API on :8787, PGlite in .data/, the 24 demo prompts, 
 npm run dev -- --reset   # start from an empty database
 npm run check            # typecheck, lint, all tests (PGlite)
 npm run smoke            # end-to-end over HTTP against the dev server
+npm run import:admin-choice -- --server http://localhost:8787    # the Admin choice prompts and skills, into the dev server
 ```
 
 The frontend's dev server proxies to it; sign in with the dev sign-in (any email; tick "admin" to review). To try it the way AWS does it, start the backend with `ADMIN_EMAILS=you@example.com`: then only that email is an admin and the tick box does nothing.

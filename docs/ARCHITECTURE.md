@@ -53,6 +53,8 @@ Three constraints drive every decision in this document:
 | Rejecting | with a reason | the reason is optional | quick reviews |
 | Visitors total | a tally per new browser, added up once a minute; the ID in `localStorage` alone | one row per browser ID, and the total kept in the same transaction; the ID in `localStorage` and a cookie the server sets; a browser that keeps neither isn't counted ([§4.6](#46-visitor-counters-total-and-live)) | refreshing or reopening the site must never count again: the owner's brief (2026-11-29) |
 | Profiles | a header with three totals; avatars generated from the handle | a **creator pass** (totals, what they make, badges) and a photo of one's own, or a generated mark in the logo's geometry ([§4.8](#48-the-creator-pass-and-photos)) | the owner's brief (2026-11-29) |
+| Somebody else's work | not planned | a **credit** on it (authors, exact source, licence and its notice), and an **Admin choice** badge and list for what the admin picks; posted by the site's own account ([§4.9](#49-credits-admin-choice-and-the-import)) | the owner's brief (2026-11-29) |
+| Skills | "coming next" | a list and a page each, in a table of their own, counted like prompts ([§4.10](#410-skills)) | the owner's brief (2026-11-29) |
 
 ---
 
@@ -337,7 +339,7 @@ They replaced **views** on 2026-11-29. A view was "its page was opened", which i
 
 **On the site:** the prompt page always shows both. Cards are clean until someone presses **Show stats** (in the filter row, and above every other grid); then every card everywhere shows them, remembered in this browser (`up:show-stats`). Trending and Popular are ranked by them ([§5](#ranking)).
 
-**Skills** aren't in the data model yet (the Skills page says "coming next"). Everything here goes by item ID, whatever the item is: published as rows of `prompts` (another type, or a kind column), skills are counted, published and ranked with no change, and a skill's card only needs `useImpression(id)`, `recordUsed(id)` and `CardStats`.
+**Skills** are counted by the same code, since everything here goes by item ID, whatever the item is: a skill's card has `useImpression(id)`, its page and its copy buttons call `recordUsed(id)`, and the statement that records a batch accepts the IDs of live prompts and live skills. The publisher adds each to the table of its own kind ([§4.10](#410-skills)).
 
 ### 4.8 The creator pass and photos
 
@@ -371,6 +373,38 @@ There is one photo per creator. `DELETE /api/me/avatar` goes back to the mark. A
 
 **Without a photo**, everyone sees the **mark** made from the handle (frontend `src/lib/avatar-mark.ts`): four pieces cut like the logo's "uP", turned around a centre, in warm colours on a dark tile. It is drawn in the browser, from the handle alone. Pieces with arms may only be turned so that the result can't be a hooked cross; a test covers every combination.
 
+### 4.9 Credits, Admin choice and the import
+
+**A credit** says who made a prompt or a skill, when that isn't whoever posted it. It is a few nullable columns on both tables (migration 0007): the authors (a name or account each, with a link if there is one), the exact source (on GitHub: the file at one commit), the licence (its SPDX name) and where its text is, what differs from the source, and the notice the licence asks to be kept with a copy (copyright line, permission text, NOTICE file). `src/contract/credit.ts` puts it into words, the same on cards, pages and link previews: "Originally by @danielmiessler in danielmiessler/Fabric on GitHub, MIT licence".
+
+- On its page a **credit box** takes the place of the creator's pass: that sentence, with each author, the exact source and the licence as links; the file and the commit; the notice in full, one click away; and "Posted by". A card names the original author instead of the poster. The search finds authors and repositories.
+- Whoever posted it stays its `author`. Their totals are of everything they posted; what they "make" and their badges are of their own work only (`CreatorItem.credited`).
+- Cards carry the authors, the source and the licence. The rest is only in the page's own file.
+
+**Admin choice** is a flag on both tables (`admin_choice`). It puts a badge on the card and the page, and the prompt on one more list, `data/feed/<sort>/choice/<page>.json`, written with all the others. Nothing leaves All or its type. On the site it's a chip before the types (`?choice=1`) that goes together with a type, a sort, the finder and a search; that list covers every type, so the browser picks the type out of it.
+
+The admin switches the flag and edits or removes a credit on the item's own page, or under **Admin → Admin choice**, which lists whatever is picked or credited and finds anything published by its title or ID. Each change is one transaction with its outbox event and an `admin_log` row (`curate`); the publisher then rewrites the item's page, the lists, and every page whose "More like this" shows its card. Only the admin can: the share form and the creators' own API know neither field.
+
+**The site's own account**, `@underrated` ("Underrated Prompts", `src/services/official.ts`), posts what the import brings. It is a row in `users` like any other, with a subject that no sign-in can have (`site:underrated`; Cognito's are UUIDs), an address that can't exist (`.invalid`) and a handle that was always reserved. Nobody can sign in as it, so nothing can be shared, edited or deleted as it through the API. The first import creates it.
+
+**The import** (`scripts/import-admin-choice.ts`; how to run it is in the [runbook](RUNBOOK.md#importing-admin-choice-content)) has two halves:
+
+1. *On the machine that runs it.* It reads the catalogs (`scripts/admin-choice/catalogs`, byte for byte as they were handed over) and `sources.ts`, which says where exactly each text is and how it's cut out: a whole file, a CSV row, a notebook cell, a list item, a section. It fetches every text, and the licence file beside it, from GitHub at one pinned commit. **The licence gate** (`gate.ts`, `src/core/licences.ts`) refuses what isn't clearly allowed: four names never, whatever their licence says; whatever the catalog says to skip; no licence; a licence that is unknown or forbids it. The licence file at that commit decides. Texts are never retyped: a file's YAML header may be left out, and where a prompt is a Python template its slots are written as `{{blanks}}`; either is said in the credit and in the manifest, next to the text's SHA-256.
+2. *Where the database can be reached.* `importItems` (`src/services/imports.ts`) checks every item again (a source, a licence that allows posting) and writes it. In AWS the only way in is the `migrate` Lambda (action `import`, invoked with IAM, database role `migrator`); locally it's called directly, or through the dev server.
+
+It can be run again at any time. An item is known by its `import_key` (where it's from, without the commit), and `import_hash` says whether anything about it changed since: a new key is created, a changed one updated, an equal one left alone. What was taken down stays down. The flag, and the publish date, are never touched again; a credit the admin edited stays, unless the source itself changed. A text that is on the site already, posted by somebody else, isn't posted twice. The outcome of each is in the manifest (`scripts/admin-choice-import-manifest.json`, and `.md` for reading).
+
+### 4.10 Skills
+
+A **skill** is instructions for an AI agent: a `SKILL.md`, posted whole, word for word. It has a table of its own (`skills`) rather than being a kind of prompt: it has install steps, requirements and caveats, and neither blanks nor tools, images or a sample output. For now only the import posts them (`status` is there for submissions later).
+
+- **The list** (`/skills`) is one file, `data/skills/index.json`: a card each, without the text (about 1.5 KB, so a thousand skills are 1.5 MB before compression; past that it would need pages, as the feeds have). Most popular first, by the points prompts have: impressions + 50 × used. The browser filters it by category and by Admin choice; the filter is in the address (`?type=`, `?choice=1`). The site's search looks through it too.
+- **The page** (`/skills/<slug>-<id>`) reads `data/skills/<id>.json`: what it does, the credit, what to know before, every way to install it with a button to copy, what it needs, and the whole text.
+- **Counting:** IDs come from the prompts' generator, and no prompt and skill have the same one. Impressions and uses go through the same heartbeat, the same once-per-browser-per-day sets and the same batches as prompts' (§4.7), and are added up in `skill_stats`. A use is opening the page, or copying a command or the text. The counters are in `data/stats/skills.json`, apart from the prompts'.
+- Likes, copies, saves and reports are for prompts only: those routes answer 404 for a skill.
+- Link previews and the sitemap have them: the router in front of the site sends preview bots from `/skills/<slug>-<id>` to `/og/<id>.html`, as from `/p/…`.
+- The admin takes one down with a reason, on its page or in the list (`POST /api/admin/skills/:id/remove`, in `admin_log` as `remove`).
+
 ---
 
 ## 5. The publisher
@@ -379,11 +413,11 @@ The publisher is the Lambda that turns database state into static files (`src/pu
 
 | When | What it does |
 |---|---|
-| every run | add up what is waiting (at most 250,000 tallies and 20,000 batches of impressions and uses) into the counters and the hourly/daily tables; refresh Live and the heartbeat pace; apply outbox events (approvals: copy images out, then mark the prompt live; removals: delete its files and images and ask the CDN to forget them; profile edits: the creator's page and cards, and their photo copied out or taken down); write `data/stats/site.json` and `data/stats/prompts.json` if they changed |
-| every 5 minutes, and right after any content change | every feed (6 sorts × 11 type filters, every page) and the 4 Trending windows |
+| every run | add up what is waiting (at most 250,000 tallies and 20,000 batches of impressions and uses) into the counters and the hourly/daily tables; refresh Live and the heartbeat pace; apply outbox events (approvals: copy images out, then mark the prompt live; removals: delete its files and images and ask the CDN to forget them; skills, the same way; the admin's picks and credits: the item's page and everything that shows its card; profile edits: the creator's page and cards, and their photo copied out or taken down); write `data/stats/site.json`, `data/stats/prompts.json` and `data/stats/skills.json` if they changed |
+| every 5 minutes, and right after any content change | every feed (6 sorts × All, 10 types and Admin choice, every page), the 4 Trending windows and the list of skills |
 | hourly | creators whose counters moved (their totals and badges), "More like this" for a 24th of all prompts (so all of them daily), the sitemap, clean-up (expired rate counters, old hourly stats, upload slots never used) |
 | daily | re-derive like counters from the `likes` table, check the Visitors total against the `visitors` table, clear yesterday's "already counted" marks (`counted_today`, `seen_today`), the "prompts waiting" note |
-| weekly | rewrite every prompt page in batches of 200 per run, then delete any public file that no longer matches the database |
+| weekly | rewrite every prompt and skill page in batches of 200 per run, then delete any public file that no longer matches the database |
 
 Rules it follows:
 
@@ -397,15 +431,18 @@ Rules it follows:
 
 | File | Contents |
 |---|---|
-| `data/feed/<sort>/<type>/<page>.json` | 20 cards per page, as many pages as it takes, for popular, trending, underrated, copied, top, new × all and each type. Every live prompt is on each list it belongs to: `all` has every one of them, whatever its type |
+| `data/feed/<sort>/<scope>/<page>.json` | 20 cards per page, as many pages as it takes, for popular, trending, underrated, copied, top, new × all, each type, and `choice` (Admin choice). Every live prompt is on each list it belongs to: `all` has every one of them, whatever its type |
 | `data/trending/<window>.json` | the top 15 for day, week, month, all time |
 | `data/p/<id>.json` | the full prompt and its "More like this" cards |
+| `data/skills/index.json` | a card for every live skill, most popular first |
+| `data/skills/<id>.json` | the whole skill |
 | `data/stats/prompts.json` | `[likes, copies, used, impressions]` for every live prompt (`used` took the place of views) |
+| `data/stats/skills.json` | `[used, impressions]` for every live skill |
 | `data/stats/site.json` | `{ visitors, live }`: unique visitors ever, and browsers on the site now |
-| `data/u/<handle>.json` | a creator's profile, totals, what they make, badges, and cards |
+| `data/u/<handle>.json` | a creator's profile, totals, what they make, badges, cards, and the skills they posted |
 | `data/search/index.json` | every card, for search and Saved |
-| `og/<id>.html` | link-preview page: title, description, image (all user text escaped) |
-| `sitemap.xml` | every prompt and creator page |
+| `og/<id>.html` | link-preview page of a prompt or a skill: title, description, image (all user text escaped) |
+| `sitemap.xml` | every prompt, skill and creator page |
 | `img/<promptId>/<imageId>.webp` and `-t.webp` | approved images, full and card size, cached for a year |
 | `img/avatars/<folder>/<name>.webp` | creators' photos, 256 × 256, cached an hour by the CDN (a day by browsers) |
 
@@ -448,6 +485,9 @@ Everything lives under `/api` and takes and returns JSON validated with Zod (`sr
 | `GET /api/admin/reports` · `POST /api/admin/reports/:id/resolve` | admin | reports |
 | `GET /api/admin/avatars` · `POST /api/admin/users/:handle/remove-avatar` | admin | creators' photos, newest first; take one down |
 | `POST /api/admin/users/:handle/ban` · `/unban` | admin | block or unblock a creator |
+| `GET /api/admin/choice?q=` | admin | what is an Admin choice or has a credit; with `q`, anything published whose title or ID has it |
+| `PATCH /api/admin/prompts/:id` · `PATCH /api/admin/skills/:id` | admin | the Admin choice flag and the credit (`{ adminChoice?, credit? }`; `credit: null` takes it away) |
+| `POST /api/admin/skills/:id/remove` | admin | take a skill down, with a reason |
 | `GET /api/health` | anyone | is the API up |
 
 Two Lambdas serve these routes from the same code (`src/http/app.ts`): `engage` the anonymous ones, `api` the rest. Requests are refused unless they carry CloudFront's secret origin header, come from the site itself (not another site), and are under 64 KB.
@@ -496,8 +536,8 @@ The full schema is `migrations/0001_init.sql`. In short:
 
 | Group | Tables |
 |---|---|
-| Content | `users` (Cognito ID, private email, handle, profile, photo, ban), `prompts` (status, text, type, tools, tags, duplicate hash, `live_at`), `prompt_images` (up to 3 per prompt), `uploads` (signed upload slots) |
-| Engagement | `likes` (one per prompt and browser), `tallies` and `tally_batches` (waiting to be counted), `counted_today` (impressions and uses) and `seen_today` (copies), both UNLOGGED and emptied daily, `prompt_stats`, `prompt_stats_hourly` (2 days), `prompt_stats_daily` |
+| Content | `users` (Cognito ID, private email, handle, profile, photo, ban), `prompts` (status, text, type, tools, tags, duplicate hash, `live_at`, Admin choice, credit), `skills` (the same, with install steps, requirements and caveats), `prompt_images` (up to 3 per prompt), `uploads` (signed upload slots) |
+| Engagement | `likes` (one per prompt and browser), `tallies` and `tally_batches` (waiting to be counted), `counted_today` (impressions and uses) and `seen_today` (copies), both UNLOGGED and emptied daily, `prompt_stats`, `prompt_stats_hourly` (2 days), `prompt_stats_daily`, `skill_stats` |
 | Visitors | `visitors` (one row per browser ID, ever), `presence` (UNLOGGED), `site_stats` (one row; the total of unique visitors is kept in it), `rate_counters` (UNLOGGED, keys carry their time window) |
 | Moderation | `reports`, `admin_log` |
 | Publishing | `outbox`, `published_files` (content hashes), `prompt_related`, `app_state` (schedule bookmarks, the run lease) |
@@ -510,6 +550,7 @@ Notable indexes: a partial unique index on `prompts.content_hash` for waiting an
 - **Heartbeat:** one transaction: upsert the `presence` row, look the browser up by its primary key, and that's all for one that is in the total. For a new one: the per-IP limits, `INSERT INTO visitors … ON CONFLICT DO NOTHING`, and if that added a row that counts, `UPDATE site_stats SET unique_visitors = unique_visitors + 1`, last, so the row is locked only while the transaction commits.
 - **Impressions and uses:** one statement per batch: upsert the browser's row for the day (`INSERT … ON CONFLICT DO UPDATE … RETURNING old.seen, old.used`, PostgreSQL 18), then insert one waiting row per kind with whatever wasn't in it.
 - **Submit:** limits (3 waiting, 5 a day), image checks (the files are real WebP within size limits, owned by this creator, unused), then the prompt and its images in one transaction; the unique index on `content_hash` rejects exact duplicates.
+- **Import:** each item in a transaction of its own: find its key (`FOR UPDATE`), then insert, update or leave it, with a stats row, an outbox row and a log row. One that fails changes nothing and stops nothing else.
 - **Approve:** `UPDATE … SET status = 'published' … WHERE id = … AND status = 'pending'`, a stats row, an outbox row and a log row in one transaction. Two admins approving at once publish it once.
 - **Rate limits** are rows in `rate_counters` whose key includes the time window (e.g. `lk:m:<visitor>:2026-11-14T13:05`), incremented with one upsert.
 
@@ -523,7 +564,7 @@ Numbered SQL files in `migrations/`, applied in order by a small runner (`src/db
 
 ## 8. Frontend details
 
-**Routes:** `/` (Prompts: All or one type, Popular by default; `?type=` and `?sort=` choose, and the finder's `?make=`, `?tool=`, `?time=` filter) · `/trending` · `/find` (opens the finder) · `/p/:slug` · `/u/:handle` · `/skills` · `/saved` · `/profile` · `/share` · `/admin` · `/auth/callback`
+**Routes:** `/` (Prompts: All or one type, Popular by default; `?type=`, `?sort=` and `?choice=1` (Admin choice) choose, and the finder's `?make=`, `?tool=`, `?time=` filter) · `/trending` · `/find` (opens the finder) · `/p/:slug` · `/u/:handle` · `/skills` (`?type=`, `?choice=1`) · `/skills/:slug` · `/saved` · `/profile` · `/share` · `/admin` · `/auth/callback`
 
 **Performance budget**
 
@@ -630,6 +671,8 @@ Check the default managed rules before launch. Submit a test prompt containing S
 | XSS through prompt text, profiles or link previews | Plain-text rendering, React's escaping, CSP. |
 | Personal data ends up in public files | Allowlist serializer; email lives only in the private `users` table. |
 | Comment spam (when comments arrive) | Rate limits, 1,000-character cap, non-clickable links, report, delete and ban. |
+| The site itself posts somebody's work it may not | The import's licence gate: a licence that clearly allows it, read from the repository at the very commit the text is from, or it isn't posted; the notice the licence asks for is kept with it, and the exact source is linked (§4.9). Someone who wants theirs off the site: the admin removes it, and no import brings it back. |
+| A credit or a skill's source link leads somewhere harmful | Both come from the admin or the import only; addresses must be http(s); they open in a new tab without an opener. A skill's page says to read it before installing it. |
 | People repost someone else's prompt | Exact-duplicate check at submit; a report flow for near-duplicates; the terms state the license for submissions (e.g. CC BY 4.0) and require attribution. |
 
 ### Operations
@@ -698,7 +741,7 @@ Underrated-prompt-backend/
 │   ├── contract/     # schemas and types shared with the frontend (requests, replies, public files)
 │   ├── core/         # rules with no I/O: ranking, related prompts, limits, IDs, WebP checks
 │   ├── db/           # PGlite and node-postgres adapters, migration runner, one query module per area
-│   ├── services/     # the actions: engagement, profiles, avatars, uploads, prompts, moderation
+│   ├── services/     # the actions: engagement, profiles, avatars, uploads, prompts, moderation, curation, the import
 │   ├── http/         # routes and middleware (Hono), sign-in checks
 │   ├── publisher/    # the publisher run, file writer, link-preview and sitemap pages
 │   ├── storage/      # S3, or a local folder in development
@@ -706,7 +749,7 @@ Underrated-prompt-backend/
 │   └── dev/          # local server, demo data, scripts
 ├── migrations/       # numbered .sql files, plus the one-time bootstrap
 ├── infra/            # AWS CDK: data stack (network, database) and app stack (everything else)
-├── scripts/          # Lambda bundles, deploy, smoke test, load test, scale rehearsal
+├── scripts/          # Lambda bundles, deploy, smoke test, load test, scale rehearsal, the Admin choice import
 ├── test/             # Vitest
 └── docs/             # this file, RUNBOOK.md
 ```
@@ -725,7 +768,8 @@ The backend was built in the phases of [BACKEND_PLAN.md](../BACKEND_PLAN.md) §4
 
 ## 15. Later (deliberately not in v1)
 
-- Comments, Skills, prompt of the day, "still works?" votes, reports about creators (a report names a prompt).
+- Comments, prompt of the day, "still works?" votes, reports about creators (a report names a prompt).
+- Skills by creators (a share form, the review queue), and likes, saves and reports for skills.
 - Emails to creators (approved, rejected), self-service account deletion and data export.
 - **Server-side search** with PostgreSQL full-text search, and splitting the search and stats files, once the catalog passes about 3,000 prompts (at 10,000 the search index is about 7 MB before compression).
 - Collections, notifications, generated per-prompt preview images.
