@@ -72,7 +72,7 @@ Then:
 - **Budget tag (next day):** `npm run deploy -- cost-tag`, so the budget and kill switch start counting this project's costs (see [Kill switch](#kill-switch)).
 - **Frontend:** `npm run deploy -- frontend` (from this folder, with the frontend repo at `../frontend`). It writes the frontend's `.env.production.local` from the stack outputs, builds it and uploads it.
 - **Admin:** `npm run deploy -- admin --email <your gmail>`, then the backend deploy again (see [Making someone an admin](#making-someone-an-admin)). It works before your first sign-in.
-- **Smoke test:** `npm run smoke -- --base <SiteUrl> --api-url https://<ApiId>.execute-api.us-east-1.amazonaws.com`. It also checks that the raw API address refuses direct calls and that visitor IPs come from CloudFront (see [Visitor IP](#visitor-ip)). Its browser says it's the smoke test (`underrated-smoke` in its user agent), so it never adds to the Visitors or Live counters, or to a prompt's impressions, uses and copies. With tokens it also sends a picture through the photo upload form, but on a deployed site it never puts it to use, so nobody's photo changes. For the signed-in steps, copy your ID token from the browser (DevTools → Application → Local storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
+- **Smoke test:** `npm run smoke -- --base <SiteUrl> --api-url https://<ApiId>.execute-api.us-east-1.amazonaws.com`. It also checks that the raw API address refuses direct calls, that visitor IPs come from CloudFront (see [Visitor IP](#visitor-ip)), and that the cookie which backs up a browser's visitor ID gets through. Its browser says it's the smoke test (`underrated-smoke` in its user agent), so it never adds to the Visitors or Live counters, or to a prompt's impressions, uses and copies. With tokens it also sends a picture through the photo upload form, but on a deployed site it never puts it to use, so nobody's photo changes. For the signed-in steps, copy your ID token from the browser (DevTools → Application → Local storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
 
 The firewall stays **off** until launch: on pay-as-you-go it costs about $7/month, and CloudFront's free allowance (1 TB and 10 million requests a month) covers testing.
 
@@ -122,8 +122,8 @@ While paused, the site's pages still load from the CDN, but likes, sign-in actio
 
 ## Launch
 
-1. Clear the test data (ask Claude: the database and the public files are reset together). The Visitors counter follows the `visitors` table (re-derived from it once a day), so it starts again from the visitors who arrive after the reset.
-2. Optional: a domain, with an ACM certificate in `us-east-1`; deploy with `--domain` and `--certificate-arn`.
+1. Clear the test data (ask Claude: the database and the public files are reset together). For the Visitors counter: `BEGIN; DELETE FROM visitors; UPDATE site_stats SET unique_visitors = 0, visitors = 0; COMMIT;` (the daily check would correct the total too, within a day). It starts again from the visitors who arrive after the reset; browsers that were here before count once more, as new ones.
+2. Optional: a domain, with an ACM certificate in `us-east-1`; deploy with `--domain` and `--certificate-arn`. Do it before launch: browsers keep their visitor ID per address, so a move makes everyone a new visitor, once.
 3. Make sure the AWS account is on the **Paid plan** (Billing → *Upgrade plan*; credits carry over). The CloudFront flat-rate plans need it, and the next deploy brings the database back to 7 days of backups.
 4. Deploy with `--waf`, then CloudFront console → the distribution → *Pricing plan* → **Free** flat-rate plan. The plan includes the firewall; once on it, the firewall must stay on.
 5. Google Auth Platform → Audience → **Publish app**, so anyone can sign in.
@@ -218,9 +218,15 @@ SELECT day, count(*) AS browsers, sum(cardinality(seen)) AS impressions, sum(car
   FROM counted_today GROUP BY day;   -- what browsers were counted for today (emptied daily)
 SELECT prompt_id, impressions, used, impressions + 50 * used AS points, likes, copies
   FROM prompt_stats ORDER BY points DESC LIMIT 20;
-SELECT count(*) FILTER (WHERE counted) AS counted, count(*) AS browsers FROM visitors;
-                                     -- the Visitors counter is `counted` (re-derived from this table daily)
-SELECT visitors, live, updated_at FROM site_stats;        -- what the header shows (data/stats/site.json)
+SELECT unique_visitors, live, updated_at FROM site_stats;  -- what the header shows (data/stats/site.json): unique
+                                     -- visitors ever, and browsers here now. (`visitors` is the total from before
+                                     -- migration 0006, repeat visits and all: kept, not shown.)
+SELECT count(counted_at) AS in_total, count(*) FILTER (WHERE counted AND counted_at IS NULL) AS not_back_yet,
+       count(*) FILTER (WHERE NOT counted) AS uncounted FROM visitors;
+                                     -- in_total = unique_visitors (checked daily). not_back_yet: counted before 0006,
+                                     -- not seen since. uncounted: the smoke test, and over the per-IP limit
+SELECT counted_at::date AS day, count(*) AS new_visitors FROM visitors
+ WHERE counted_at IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT 14;
 ```
 
 Without CloudShell, the migrate Lambda answers one read-only question: which prompts exist, in which state (IDs, types, status, live or not; nothing private). Every `published` prompt that is `live` must be on the All list (`data/feed/popular/all/*.json`) and on its type's list.

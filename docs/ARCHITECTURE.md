@@ -51,6 +51,7 @@ Three constraints drive every decision in this document:
 | Publishing an approval | files written when the outbox is read | a prompt becomes **live** (`prompts.live_at`) only after its images are copied; lists never show a half-published prompt | correct under concurrency |
 | Who is an admin | the Cognito `admin` group | an **admin list** of emails (SSM → the `api` Lambda's `ADMIN_EMAILS`): a verified email on the list, any letter case; the group only mirrors it | the owner is the only reviewer, enforced by the server; works before their first sign-in |
 | Rejecting | with a reason | the reason is optional | quick reviews |
+| Visitors total | a tally per new browser, added up once a minute; the ID in `localStorage` alone | one row per browser ID, and the total kept in the same transaction; the ID in `localStorage` and a cookie the server sets; a browser that keeps neither isn't counted ([§4.6](#46-visitor-counters-total-and-live)) | refreshing or reopening the site must never count again: the owner's brief (2026-11-29) |
 | Profiles | a header with three totals; avatars generated from the handle | a **creator pass** (totals, what they make, badges) and a photo of one's own, or a generated mark in the logo's geometry ([§4.8](#48-the-creator-pass-and-photos)) | the owner's brief (2026-11-29) |
 
 ---
@@ -223,7 +224,7 @@ sequenceDiagram
 ```
 
 - One like per browser: the `likes` primary key is `(prompt_id, visitor_id)` and the insert uses `ON CONFLICT DO NOTHING`, so double taps, two tabs and retries can't double-count.
-- Only browsers that have sent a heartbeat can like (`unknown_visitor` otherwise), so made-up IDs can't like.
+- Only browsers that have sent a heartbeat can like (`unknown_visitor` otherwise), so made-up IDs can't like. (One that keeps no ID can while it's live: [§4.6](#46-visitor-counters-total-and-live).)
 - Limits per browser (30 a minute, 300 a day) refuse; limits per IP (5 counted likes per prompt a day, 200 a day in total) save the like but don't count it. The IP is never stored: limits use an HMAC of it whose key changes daily.
 - The counters are re-derived from the `likes` table once a day, in the same snapshot as the counting, so they can't drift.
 - Copies count once per browser per prompt per day (`seen_today`). A copy is also a use ([§4.7](#47-impressions-and-used)).
@@ -254,40 +255,56 @@ Not in this build. The design leaves room: a `comments` table, a route on the `a
 
 ### 4.6 Visitor counters: total and live
 
-The header shows two numbers: **Visitors** (unique visitors since launch) and **Live** (people on the site right now). They animate when they change, with a pulsing dot next to Live; people who prefer reduced motion get a plain update.
+The header shows two numbers: **Visitors** (unique visitors: browsers, each counted once, ever) and **Live** (people on the site right now). They animate when they change, with a pulsing dot next to Live; people who prefer reduced motion get a plain update.
 
 **How visitors are counted**
 
-1. On the first visit, the browser creates a random anonymous ID (`crypto.randomUUID()`, or the same from `crypto.getRandomValues` on browsers without it) and keeps it in `localStorage`. It isn't linked to the account, and no IP address or cookie is stored with it.
+1. On the first visit, the browser creates a random anonymous ID (`crypto.randomUUID()`, or the same from `crypto.getRandomValues` on browsers without it) and keeps it, in `localStorage` with a cookie as the fallback (below). It isn't linked to the account, and no IP address is stored with it.
 2. Once a tab has been visible for about 3 seconds, the app sends `POST /api/presence` with that ID, then again after the number of seconds the reply asks for (60, growing by a minute per 1,000 people online, up to 5 minutes), while a tab stays visible. Background tabs, prerendered pages and instant bounces send nothing.
 3. **One heartbeat per browser per interval.** The time of the last heartbeat, the pace and the counters it returned are shared by all of the browser's tabs through `localStorage`, so reloading, opening more tabs or clicking around sends nothing until the interval is up, and then only one tab sends it (a Web Lock where the browser has them; the server ignores a rare second one). Other tabs show the counters from that reply.
 4. What the browser saw and used since the last heartbeat rides along, so impressions and uses cost no requests of their own while someone is on the site ([§4.7](#47-impressions-and-used)).
-5. The first time the server sees an ID, it inserts it into `visitors` and adds a tally row. Every heartbeat also sets that ID's `last_seen` in `presence`. Heartbeats less than 20 seconds apart leave it alone (what they carry still counts).
+5. The first time the server sees an ID, one transaction inserts it into `visitors` with the time it was first seen (the ID is the primary key: `ON CONFLICT DO NOTHING`) and adds 1 to the total. Every later heartbeat looks that row up and leaves it alone; it only sets the ID's `last_seen` in `presence`. Heartbeats less than 20 seconds apart leave that alone too (what they carry still counts).
 
-- **Visitors** = browsers counted so far: the publisher adds the tally rows to `site_stats` every minute, and once a day re-derives the total from the `visitors` table (in the same snapshot as the counting, like the like counters), so the number on the site can't drift from the rows behind it.
-- **Live** = IDs with a heartbeat within twice the current interval plus 30 seconds. The app never shows less than 1, because you're there.
+- **Visitors** = `site_stats.unique_visitors`: how many `visitors` rows have a `counted_at`. It is kept, not counted: +1 in the transaction that adds the row, so nothing ever scans the table to show it, and it is right at once. The reply to a browser's first heartbeat already includes that browser. (It used to show up a minute later: typically when the visitor opened the site again, as if reopening it had counted.) Once a day the publisher checks it against the table, so it can't drift from the rows behind it.
+- **Live** = IDs with a heartbeat within twice the current interval plus 30 seconds: a short window, counted apart from the total. The app never shows less than 1, because you're there.
 
-**What a visitor writes.** A new browser: its `visitors` row, one tally row and two rate-limit counters, once, ever. After that: its `presence` row, at most once per heartbeat interval, plus what it saw and used (§4.7). A reload, another tab or a click writes nothing and, normally, sends nothing.
+**How a browser keeps its ID** (frontend `src/lib/visitor.ts`, `visitor-id.ts`)
 
-**Example: 40,000 visitors.** Each browser counts once, the first time it shows up. Refreshing, opening more pages or tabs, and coming back next week all reuse the same ID, so they don't add to the count. Because the ID is the table's primary key, a retried request can't count twice, and thousands of people arriving in the same second can't lose a count: each arrival is its own insert, not a read-then-write of one shared number. 40,000 different browsers show 40,000.
+| The browser | Its ID | Counts |
+|---|---|---|
+| keeps `localStorage` (nearly all of them) | from `up:vid` there | once |
+| lost `localStorage` (Safari deletes it after a week without a visit, storage cleaners), or can't use it (some in-app browsers) | from the cookie `up_vid`, which also puts it back | once |
+| lost or refuses cookies | from `localStorage`; the next heartbeat sets the cookie again | once |
+| refuses both (all site data blocked) | made up for the page it's on | never |
+| cleared both, or is a private window, another browser or another device | a new one | as a new visitor |
 
-The limit is that it counts browsers, not people. One person on a phone and a laptop counts as 2, and a private window or cleared site data counts as new. Every storage-based counter has this limit, and it's accurate enough for a public number.
+- The cookie holds the same ID (first-party, `Path=/; SameSite=Lax; Secure`, 400 days). **The server sets it, with every heartbeat reply,** because Safari limits what scripts set (cookies too) to a week, and leaves alone what a server set. The app sets it itself only where `localStorage` can't be used at all. It reads it, so it isn't `HttpOnly`; nothing on the server does. Every request still says who it's from by itself (`X-Visitor-Id`), so a cookie alone can do nothing.
+- **A browser that refuses both** has a new ID on every page, so counting it would count every refresh, as the old total did. It finds out by reading back what it wrote, and its heartbeats say `temporary`. The server shows it as live and counts nothing else of it: no `visitors` row, no impressions or uses. It can like, copy and report while its page is open (it is known by its `presence` row). When the page goes away, a beacon takes it off Live, so refreshing isn't one more person there either.
+- An address or a fingerprint doesn't stand in for a missing ID: people share addresses, addresses change, and this site doesn't track people.
+
+**What a visitor writes.** A new browser: its `visitors` row (about 115 bytes with its index), the total, and two rate-limit counters, once, ever. After that: its `presence` row, at most once per heartbeat interval, plus what it saw and used (§4.7). A reload, another tab or a click writes nothing and, normally, sends nothing.
+
+**Example: 40,000 visitors.** Each browser counts once, the first time it shows up. Refreshing, opening more pages or tabs, and coming back next week or next year all reuse the same ID, so they don't add to the count. Because the ID is the table's primary key, a retried request can't count twice, and thousands of people arriving in the same second can't lose a count: the total is `unique_visitors + 1` in the database, not a read-then-write of a shared number. New arrivals wait for each other only while one of them commits (measured on PostgreSQL 18 on a laptop, with 10 connections: about 550 new browsers a second, 1,200 known ones; 30k visitors within three hours are 3 new ones a second). 40,000 different browsers show 40,000.
+
+The limit is that it counts browsers, not people. One person on a phone and a laptop counts as 2, and a private window or cleared site data counts as new. So does everyone, once, if the site moves to another address (browsers keep both stores per address). Every counter without a sign-in has this limit, and it's accurate enough for a public number.
+
+**The total from before (migration 0006, 2026-11-29).** Until then a browser that kept no ID, or lost it, was a new visitor on every load or visit, and test browsers of our own were in it too. Those rows look like any other, so that total (12 on that day) couldn't be corrected, and wasn't kept as if it were one of unique visitors: the new one started at 0. A browser counted before is in it from the first time it comes back with its ID, once; an ID nobody comes back with never is. The old number stays in `site_stats.visitors`, unread.
 
 **Keeping it cheap and spike-proof**
 
 - Anonymous requests have their own `engage` Lambda capped at 10 copies (at most 10 database connections), plus route throttling. In an extreme spike some heartbeats are dropped and the counters lag; browsing and signed-in actions are unaffected.
 - About 2–3 requests per typical visit (a heartbeat or two, and a beacon on the way out). 30k visitors a month add roughly 75k requests.
-- Every minute the publisher adds up the visitor tallies, counts recent `presence` rows, saves both in the one-row `site_stats` table and writes `data/stats/site.json`, so both numbers refresh about once a minute. The page shows that file from the CDN immediately, and each heartbeat response carries the latest numbers, so there's no extra polling.
+- Every minute the publisher counts recent `presence` rows, saves that in the one-row `site_stats` table (where the total is already), and writes `data/stats/site.json` with both. The page shows that file from the CDN immediately, and each heartbeat response carries the latest numbers, so there's no extra polling.
 - `presence` is an UNLOGGED table: it holds throwaway data, so it skips PostgreSQL's write-ahead log. The publisher deletes rows older than 10 minutes.
 
 **Bots and abuse**
 
-- Only browsers that run the app's JavaScript send heartbeats, so most crawlers and link-preview bots never count. The server also ignores known bot user agents (without catching people in in-app browsers: Telegram's link-preview bot is matched by "bot", not "telegram"), and the app skips automated browsers (`navigator.webdriver`).
+- Only browsers that run the app's JavaScript send heartbeats, so most crawlers and link-preview bots never count. The server also ignores known bot user agents (without catching people in in-app browsers: Telegram's link-preview bot is matched by "bot", not "telegram") and scripts, command-line tools and health checks (`curl/…`, `python-requests/…`, `ELB-HealthChecker/…`), and the app skips automated browsers (`navigator.webdriver`).
 - The project's own smoke test says so in its user agent (`underrated-smoke`). The server registers its browser, so the like and copy routes can be tried, but never counts it as a visitor, as live, or in a prompt's impressions, uses and copies. Running the smoke test against the live site leaves the counters alone.
-- A script could invent IDs to inflate the count. WAF limits plus a cap on new counted IDs per IP address (60 an hour, 300 a day, keyed by an HMAC of the IP whose key changes daily) keep that bounded. Over the cap, the browser still works but isn't counted. It's a vanity number, so approximate is acceptable.
+- A script could invent IDs to inflate the count. WAF limits plus a cap on new counted IDs per IP address (60 an hour, 300 a day, keyed by an HMAC of the IP whose key changes daily) keep that bounded. Over the cap, the browser still works, and it is counted when it checks in again and there is room (schools, offices and mobile networks put many people behind one address). It's a vanity number, so approximate is acceptable.
 - The path is deliberately neutral: ad blockers block URLs containing words like `track` or `analytics`.
 
-**Privacy:** the privacy policy must mention the anonymous ID. In the EU, storing even an anonymous ID on a device can require consent; if EU traffic matters, ask first and count only after consent.
+**Privacy:** the privacy policy must mention the anonymous ID, in `localStorage` and in the cookie. In the EU, storing even an anonymous ID on a device can require consent; if EU traffic matters, ask first and count only after consent. Clearing the site's data forgets it: that removes both.
 
 ### 4.7 Impressions and used
 
@@ -365,7 +382,7 @@ The publisher is the Lambda that turns database state into static files (`src/pu
 | every run | add up what is waiting (at most 250,000 tallies and 20,000 batches of impressions and uses) into the counters and the hourly/daily tables; refresh Live and the heartbeat pace; apply outbox events (approvals: copy images out, then mark the prompt live; removals: delete its files and images and ask the CDN to forget them; profile edits: the creator's page and cards, and their photo copied out or taken down); write `data/stats/site.json` and `data/stats/prompts.json` if they changed |
 | every 5 minutes, and right after any content change | every feed (6 sorts × 11 type filters, every page) and the 4 Trending windows |
 | hourly | creators whose counters moved (their totals and badges), "More like this" for a 24th of all prompts (so all of them daily), the sitemap, clean-up (expired rate counters, old hourly stats, upload slots never used) |
-| daily | re-derive like counters from the `likes` table and the Visitors total from the `visitors` table, clear yesterday's "already counted" marks (`counted_today`, `seen_today`), the "prompts waiting" note |
+| daily | re-derive like counters from the `likes` table, check the Visitors total against the `visitors` table, clear yesterday's "already counted" marks (`counted_today`, `seen_today`), the "prompts waiting" note |
 | weekly | rewrite every prompt page in batches of 200 per run, then delete any public file that no longer matches the database |
 
 Rules it follows:
@@ -384,7 +401,7 @@ Rules it follows:
 | `data/trending/<window>.json` | the top 15 for day, week, month, all time |
 | `data/p/<id>.json` | the full prompt and its "More like this" cards |
 | `data/stats/prompts.json` | `[likes, copies, used, impressions]` for every live prompt (`used` took the place of views) |
-| `data/stats/site.json` | `{ visitors, live }` |
+| `data/stats/site.json` | `{ visitors, live }`: unique visitors ever, and browsers on the site now |
 | `data/u/<handle>.json` | a creator's profile, totals, what they make, badges, and cards |
 | `data/search/index.json` | every card, for search and Saved |
 | `og/<id>.html` | link-preview page: title, description, image (all user text escaped) |
@@ -416,7 +433,7 @@ Everything lives under `/api` and takes and returns JSON validated with Zod (`sr
 
 | Route | Who | Purpose |
 |---|---|---|
-| `POST /api/presence` | anyone | heartbeat: registers the browser, records what it saw and used (`{ seen, used }`, at most 50 IDs together), returns `{ visitors, live, next }`. From a closing page (`leaving`, with `visitorId` in the body): the same report, replies 204 |
+| `POST /api/presence` | anyone | heartbeat: registers the browser, records what it saw and used (`{ seen, used }`, at most 50 IDs together), returns `{ visitors, live, next }` and sets the cookie that backs up its ID. From a closing page (`leaving`, with `visitorId` in the body): the same report, replies 204. From a browser that keeps no ID (`temporary`): live, nothing else, no cookie ([§4.6](#46-visitor-counters-total-and-live)) |
 | `PUT /api/prompts/:id/like` · `DELETE /api/prompts/:id/like` | anyone | like / unlike |
 | `POST /api/prompts/:id/copy` | anyone | count a copy |
 | `POST /api/reports` | anyone | report a prompt |
@@ -481,7 +498,7 @@ The full schema is `migrations/0001_init.sql`. In short:
 |---|---|
 | Content | `users` (Cognito ID, private email, handle, profile, photo, ban), `prompts` (status, text, type, tools, tags, duplicate hash, `live_at`), `prompt_images` (up to 3 per prompt), `uploads` (signed upload slots) |
 | Engagement | `likes` (one per prompt and browser), `tallies` and `tally_batches` (waiting to be counted), `counted_today` (impressions and uses) and `seen_today` (copies), both UNLOGGED and emptied daily, `prompt_stats`, `prompt_stats_hourly` (2 days), `prompt_stats_daily` |
-| Visitors | `visitors`, `presence` (UNLOGGED), `site_stats` (one row), `rate_counters` (UNLOGGED, keys carry their time window) |
+| Visitors | `visitors` (one row per browser ID, ever), `presence` (UNLOGGED), `site_stats` (one row; the total of unique visitors is kept in it), `rate_counters` (UNLOGGED, keys carry their time window) |
 | Moderation | `reports`, `admin_log` |
 | Publishing | `outbox`, `published_files` (content hashes), `prompt_related`, `app_state` (schedule bookmarks, the run lease) |
 
@@ -490,6 +507,7 @@ Notable indexes: a partial unique index on `prompts.content_hash` for waiting an
 ### Write patterns
 
 - **Like:** one transaction: browser and IP limits, `INSERT INTO likes … ON CONFLICT DO NOTHING`, and if it's new and within the per-IP limits, one tally row. Unlike is the mirror image.
+- **Heartbeat:** one transaction: upsert the `presence` row, look the browser up by its primary key, and that's all for one that is in the total. For a new one: the per-IP limits, `INSERT INTO visitors … ON CONFLICT DO NOTHING`, and if that added a row that counts, `UPDATE site_stats SET unique_visitors = unique_visitors + 1`, last, so the row is locked only while the transaction commits.
 - **Impressions and uses:** one statement per batch: upsert the browser's row for the day (`INSERT … ON CONFLICT DO UPDATE … RETURNING old.seen, old.used`, PostgreSQL 18), then insert one waiting row per kind with whatever wasn't in it.
 - **Submit:** limits (3 waiting, 5 a day), image checks (the files are real WebP within size limits, owned by this creator, unused), then the prompt and its images in one transaction; the unique index on `content_hash` rejects exact duplicates.
 - **Approve:** `UPDATE … SET status = 'published' … WHERE id = … AND status = 'pending'`, a stats row, an outbox row and a log row in one transaction. Two admins approving at once publish it once.
@@ -584,6 +602,7 @@ Check the default managed rules before launch. Submit a test prompt containing S
 |---|---|
 | CDN counts lag 1–2 minutes, and an optimistic +1 could be counted twice | `generatedAt` on every file; local deltas are dropped once a newer file arrives. |
 | A new prompt shows in its category but not in All (seen 2026-11-28): All is the busiest file, so the CDN and the browser still held a copy from before the publisher's run, while the category came fresh from storage | The lists are cached briefly (CDN 10 s, plus up to 20 s while it fetches the new version), the app always revalidates with the CDN, and after an approval or removal the admin's app re-reads the lists once the publisher has had time to run. The approval message says the prompt goes live within a minute or two, not that it is live already. |
+| The same person raises the Visitors total by refreshing or reopening the site (seen 2026-11-29): a browser without working storage had a new ID on every load, one whose storage was wiped had a new one on every visit, and everyone's own first visit showed up a minute late, as if reopening had counted | The ID is kept in `localStorage` and in a cookie the server sets; a browser that keeps neither is never counted; one row per ID, and the total goes up with it, at once (§4.6). The old total can't be corrected, so it started again at 0. |
 | Double likes from double taps, two tabs or retries | Primary key on (user, prompt) + `ON CONFLICT DO NOTHING`; idempotent `PUT`/`DELETE`. |
 | The first API call after a quiet period is slow (Lambda cold start plus a new database connection, ~0.5–1 s) | Optimistic UI hides it for likes; a small bundle on arm64 keeps it short. No paid provisioned concurrency. |
 | Feeds silently stop updating | The outbox keeps the work until a run succeeds; the outbox-age alarm also fires if the publisher stops reporting. |
@@ -605,7 +624,7 @@ Check the default managed rules before launch. Submit a test prompt containing S
 | You're the only reviewer and the queue explodes after a viral day | A keyboard-driven review screen and a daily pending-count email. Later: auto-approve trusted users (several approved prompts, no rejections) and an AI pre-screen. Treat the AI only as a flag: submissions are literally prompts, and some will try prompt injection on it. |
 | Gray-area content (jailbreaks, NSFW, prompts about real people) gets judged inconsistently | A written content policy before launch; every rejection reason points to a section of it. |
 | Like manipulation with fake accounts | Google-only sign-in, per-IP WAF limits, per-user limits. Later: discount likes from brand-new accounts and flag sudden bursts. |
-| Scripts inflate the Visitors counter with made-up IDs | Bot filters, WAF limits and a cap on new IDs per IP (§4.6). It's a vanity number, so approximate is acceptable. |
+| Scripts inflate the Visitors counter with made-up IDs | Bot and script filters, WAF limits and a cap on new IDs per IP (§4.6). It's a vanity number, so approximate is acceptable. |
 | An approved prompt gets edited into spam | Published prompts can't be edited in v1. |
 | Someone uploads an offensive photo, or something that isn't a photo | Signed-in creators only, rate-limited, one per creator; the server checks the bytes (a whole, still 256 × 256 WebP or JPEG, 60 KB at most) and stores exactly those; served as an image with `nosniff`. The admin sees every photo newest first and takes one down in two clicks, CDN included (§4.8). |
 | XSS through prompt text, profiles or link previews | Plain-text rendering, React's escaping, CSP. |
