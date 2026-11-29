@@ -6,11 +6,11 @@
  *                                                   and SMOKE_ADMIN_TOKEN: ID tokens copied from the browser)
  *     [--api-url https://<id>.execute-api.us-east-1.amazonaws.com]   also check the raw API refuses direct calls
  *
- * It reads the public files, registers a browser, reports an impression and a use (which must not count), likes and
- * copies, checks the picture upload and the admin API refuse anonymous callers, then signs in, creates a profile,
- * uploads an image, submits a prompt, checks it stays off every public file and that the creator can't use the admin
- * API, approves it, waits for the publisher, checks it's live everywhere, likes it, checks the counter, and finally
- * removes it again. A second prompt is rejected without a reason and deleted by its creator. Along the way the creator
+ * It reads the public files (the skills' too), registers a browser, reports an impression and a use (which must not
+ * count), likes and copies, checks the picture upload and the admin API refuse anonymous callers, then signs in,
+ * creates a profile, uploads an image, submits a prompt, checks it stays off every public file and that the creator
+ * can't use the admin API, approves it, waits for the publisher, checks it's live everywhere, likes it, checks the
+ * counter, makes it an Admin choice with a credit, and finally removes it again. A second prompt is rejected without a reason and deleted by its creator. Along the way the creator
  * sends a picture: locally it goes all the way onto the site and off again; on a deployed site it stops at the upload,
  * so it never touches the real picture of whoever's token it runs with.
  *
@@ -142,6 +142,41 @@ if (first) check((await file(`data/p/${first.id}.json`))?.prompt?.id === first.i
 // A new site has no prompts yet: its feeds exist, empty.
 else console.log('       (no prompts live yet: the prompt page, like and copy checks need one)')
 check(Array.isArray((await file('data/search/index.json'))?.items), 'search index')
+// The admin's choice: a list of its own, out of the prompts on All.
+type Listed = { id: string; adminChoice?: true }
+const choice = await file('data/feed/popular/choice/1.json')
+check(
+  Array.isArray(choice?.items) &&
+    choice.items.every((item: Listed) => item.adminChoice === true) &&
+    choice.total <= (feed?.total ?? 0),
+  'Admin choice feed file',
+  choice?.total,
+)
+// Skills: the list, a page, and [used, impressions] for every one of them.
+const skills = await file('data/skills/index.json')
+check(Array.isArray(skills?.items), 'skills list file', skills)
+const skillsCounted = await waitFor(
+  'counters file: used and impressions per skill',
+  async () => {
+    const [list, tally] = await Promise.all([file('data/skills/index.json'), file('data/stats/skills.json')])
+    const rows = Object.values((tally?.skills ?? {}) as Record<string, number[]>)
+    const whole = rows.every((row) => row.length === 2 && row.every((n) => Number.isInteger(n) && n >= 0))
+    return list && tally && rows.length === list.items.length && whole
+  },
+  local ? 30 : 90,
+)
+check(Boolean(skillsCounted), 'counters file: used and impressions per skill')
+const firstSkill = skills?.items?.[0] as { id: string; slug: string; name: string } | undefined
+if (firstSkill) {
+  const page = (await file(`data/skills/${firstSkill.id}.json`))?.skill
+  check(page?.id === firstSkill.id && page.body.length > 0 && page.install.length > 0, 'skill page file', page?.id)
+  if (!local) {
+    // What a chat app sees of it (the router in front of the site sends its preview bots there).
+    const agent = { 'user-agent': `facebookexternalhit/1.1 (${TEST_CLIENT_TOKEN})` }
+    const preview = await fetch(`${base}/skills/${firstSkill.slug}-${firstSkill.id}`, { headers: agent })
+    check((await preview.text()).includes('property="og:title"'), 'skill link preview', preview.status)
+  }
+} else console.log('       (no skills live yet: the skill page checks need one)')
 if (first) {
   // The creator's pass: totals over all their approved prompts, what they make, badges.
   const creator = await file(`data/u/${first.author.handle}.json`)
@@ -152,8 +187,10 @@ if (first) {
     'creator file: totals of their approved prompts',
     totals,
   )
+  // (Somebody whose every prompt is credited to others makes nothing themselves.)
+  const own = prompts?.some((prompt: { credit?: unknown }) => !prompt.credit)
   check(
-    makes?.reduce((sum: number, share: { percent: number }) => sum + share.percent, 0) === 100 &&
+    makes?.reduce((sum: number, share: { percent: number }) => sum + share.percent, 0) === (own ? 100 : 0) &&
       Array.isArray(badges) &&
       badges.length <= 3,
     'creator file: what they make, badges',
@@ -170,11 +207,15 @@ const visitorsNow = async () => {
   await call('POST', '/dev/publish')
   return (await file('data/stats/site.json'))?.visitors as number | undefined
 }
-// So must the counters of the prompt it says it saw and used.
-const countersNow = async () => (first ? (await file('data/stats/prompts.json'))?.prompts?.[first.id] : undefined)
+// So must the counters of the prompt and the skill it says it saw and used.
+const countersNow = async () => [
+  first && (await file('data/stats/prompts.json'))?.prompts?.[first.id],
+  firstSkill && (await file('data/stats/skills.json'))?.skills?.[firstSkill.id],
+]
 const visitorsBefore = local ? await visitorsNow() : undefined
 const countersBefore = local ? await countersNow() : undefined
-const did = first ? { seen: [first.id], used: [first.id] } : {}
+const shown: string[] = [first?.id, firstSkill?.id].filter(Boolean)
+const did = { seen: shown, used: shown }
 const beat = await call('POST', '/api/presence', { body: did })
 check(beat.status === 200 && typeof beat.json?.next === 'number', 'heartbeat with an impression and a use', beat)
 // Its reply backs up the browser's ID in a cookie (on a deployed site: through API Gateway and CloudFront).
@@ -240,6 +281,10 @@ for (const [method, path] of [
   ['GET', '/api/admin/reports'],
   ['GET', '/api/admin/avatars'],
   ['POST', '/api/admin/users/nobody.here/remove-avatar'],
+  ['GET', '/api/admin/choice'],
+  ['PATCH', '/api/admin/prompts/ZZZZZZZZZZ'],
+  ['PATCH', '/api/admin/skills/ZZZZZZZZZZ'],
+  ['POST', '/api/admin/skills/ZZZZZZZZZZ/remove'],
 ] as const) {
   const res = await call(method, path)
   check(res.status === 401, `${method} ${path} refused when signed out`, res.status)
@@ -314,6 +359,9 @@ if (!creator || !admin) {
   check(!(await listed('data/search/index.json')), 'waiting prompt is not in search')
   const asCreator = await call('GET', '/api/admin/queue', { token: creator })
   check(asCreator.status === 403, 'the admin API refuses a creator who is not an admin', asCreator.status)
+  const pick = { adminChoice: true }
+  const ownPick = await call('PATCH', `/api/admin/prompts/${id}`, { token: creator, body: pick })
+  check(ownPick.status === 403, "a creator can't make their own prompt an Admin choice", ownPick.status)
 
   const queue = await call('GET', '/api/admin/queue', { token: admin })
   check(
@@ -350,6 +398,28 @@ if (!creator || !admin) {
       local ? 30 : 180,
     )
     check(Boolean(counted), 'like shows in the counters file')
+
+    // The admin's flag and a credit: on the prompt's page, in the Admin choice list, and still on All.
+    const credit = { authors: [{ name: 'Smoke Test' }], sourceUrl: 'https://example.com/smoke', license: 'MIT' }
+    const picked = await call('PATCH', `/api/admin/prompts/${id}`, { token: admin, body: { ...pick, credit } })
+    check(picked.status === 200, 'made an Admin choice, with a credit', picked)
+    const shownPick = await waitFor(
+      'Admin choice on its page',
+      async () => {
+        const page = (await file(`data/p/${id}.json`))?.prompt
+        return page?.adminChoice === true && page?.credit?.license === 'MIT'
+      },
+      local ? 30 : 180,
+    )
+    check(Boolean(shownPick), 'Admin choice and credit on its page')
+    const inChoice = await waitFor(
+      'in the Admin choice list',
+      async () => (await pages('popular', 'choice')).includes(id),
+      local ? 30 : 180,
+    )
+    check(Boolean(inChoice) && (await pages('popular', 'all')).includes(id), 'in the Admin choice list, and in All')
+    const found = await call('GET', `/api/admin/choice?q=${id}`, { token: admin })
+    check(found.json?.items?.[0]?.id === id, 'the admin finds it by its ID', found)
 
     // Their picture, onto the site and off it again (locally: on a deployed site it would be somebody's real one).
     if (local) {

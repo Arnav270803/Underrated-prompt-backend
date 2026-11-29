@@ -8,6 +8,8 @@ import { RANKING } from './limits'
 export interface RankInput {
   id: string
   type: PromptType
+  /** Picked by the admin: in the `choice` lists too. No list ranks by it. */
+  adminChoice: boolean
   publishedAt: Date
   /** All time. */
   likes: number

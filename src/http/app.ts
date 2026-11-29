@@ -13,6 +13,7 @@ import { ERROR_CODES } from '../contract/errors'
 import {
   avatarRequest,
   banRequest,
+  curationRequest,
   handleSchema,
   heartbeatRequest,
   moderationRequest,
@@ -34,7 +35,7 @@ import type { Logger } from '../log'
 import type { Services } from '../services'
 import type { Identity, Visitor } from '../services/types'
 import type { Authenticate } from './auth'
-import { parse, promptIdParam, readJson, reportIdParam } from './validate'
+import { parse, promptIdParam, readJson, reportIdParam, skillIdParam } from './validate'
 
 export type Surface = 'engage' | 'api' | 'all'
 
@@ -243,6 +244,23 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
       const id = promptIdParam(c)
       const { reason } = await readJson(c, moderationRequest)
       return c.json(await s.moderation.remove(c.get('identity'), id, reason))
+    })
+    // The Admin choice flag and credits, on prompts and skills; and taking a skill down.
+    app.get('/api/admin/choice', signedIn, admin, async (c) =>
+      c.json(await s.curation.list(c.get('identity'), (c.req.query('q') ?? '').trim().slice(0, 100))),
+    )
+    app.patch('/api/admin/prompts/:id', signedIn, admin, async (c) => {
+      const id = promptIdParam(c)
+      return c.json(await s.curation.update(c.get('identity'), 'prompt', id, await readJson(c, curationRequest)))
+    })
+    app.patch('/api/admin/skills/:id', signedIn, admin, async (c) => {
+      const id = skillIdParam(c)
+      return c.json(await s.curation.update(c.get('identity'), 'skill', id, await readJson(c, curationRequest)))
+    })
+    app.post('/api/admin/skills/:id/remove', signedIn, admin, async (c) => {
+      const id = skillIdParam(c)
+      const { reason } = await readJson(c, moderationRequest)
+      return c.json(await s.curation.removeSkill(c.get('identity'), id, reason))
     })
     app.get('/api/admin/reports', signedIn, admin, async (c) => c.json(await s.moderation.reports(c.get('identity'))))
     app.post('/api/admin/reports/:id/resolve', signedIn, admin, async (c) => {

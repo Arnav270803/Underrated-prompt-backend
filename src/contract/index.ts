@@ -4,6 +4,7 @@
  */
 export * from './catalog'
 export * from './creator'
+export * from './credit'
 export * from './errors'
 export * from './files'
 export * from './limits'

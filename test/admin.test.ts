@@ -45,6 +45,10 @@ describe('access', () => {
       ['POST', '/api/admin/users/plain/remove-avatar'],
       ['POST', '/api/admin/users/plain/ban', {}],
       ['POST', '/api/admin/users/plain/unban'],
+      ['GET', '/api/admin/choice'],
+      ['PATCH', `/api/admin/prompts/${id}`, { adminChoice: true }],
+      ['PATCH', '/api/admin/skills/ZZZZZZZZZZ', { adminChoice: true }],
+      ['POST', '/api/admin/skills/ZZZZZZZZZZ/remove', { reason: 'nope nope' }],
     ]
     for (const [method, path, body] of checks) {
       expect((await t.request(method, path, { token: creator, body })).status, `${method} ${path}`).toBe(403)

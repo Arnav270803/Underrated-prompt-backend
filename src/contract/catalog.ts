@@ -21,6 +21,13 @@ export const TYPE_FILTERS = ['all', ...PROMPT_TYPES] as const
 export type TypeFilter = (typeof TYPE_FILTERS)[number]
 
 /**
+ * What a feed lists: all prompts, those of one type, or (`choice`) the ones the admin picked, whatever their type. A
+ * picked prompt is on All and on its type's lists as well.
+ */
+export const FEED_SCOPES = [...TYPE_FILTERS, 'choice'] as const
+export type FeedScope = (typeof FEED_SCOPES)[number]
+
+/**
  * Every sort lists every live prompt in its scope (all, or one type); a sort only changes the order.
  * `popular` is the default list: most seen, used and liked first (src/core/ranking.ts).
  */
@@ -57,6 +64,7 @@ export const TOOLS = [
   'Suno',
   'Udio',
   'ElevenLabs',
+  'Lyria',
 ] as const
 export type Tool = (typeof TOOLS)[number]
 

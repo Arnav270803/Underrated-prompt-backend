@@ -6,7 +6,9 @@
  * on an account you haven't confirmed (`npm run deploy -- confirm-account <id>`, saved in .deploy/aws-account).
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 export const region = 'us-east-1'
 export const profile = process.env.UNDERRATED_AWS_PROFILE || 'underrated'
@@ -110,6 +112,26 @@ export function stackOutputs(name: string): Record<string, string> {
   return Object.fromEntries(
     outputs.map((o: { OutputKey: string; OutputValue: string }) => [o.OutputKey, o.OutputValue]),
   )
+}
+
+/** Invokes a Lambda with a payload passed through a file (nothing on the command line), returns its reply. */
+export function invokeLambda(functionName: string, payload: object): { ok: boolean; body: string } {
+  mkdirSync('.deploy', { recursive: true })
+  const input = join('.deploy', `payload-${randomBytes(4).toString('hex')}.json`)
+  const output = join('.deploy', 'invoke-result.json')
+  writeFileSync(input, JSON.stringify(payload))
+  try {
+    rmSync(output, { force: true })
+    const result = aws(
+      ['lambda', 'invoke', '--function-name', functionName, '--payload', `fileb://${input}`, output],
+      true,
+    )
+    const body = existsSync(output) ? readFileSync(output, 'utf8') : result.err
+    // A Lambda error still returns HTTP 200; the reply then carries errorMessage.
+    return { ok: result.ok && !body.includes('"errorMessage"'), body }
+  } finally {
+    rmSync(input, { force: true })
+  }
 }
 
 export const stackNames = (stage: string) => ({ data: `Underrated-${stage}-data`, app: `Underrated-${stage}-app` })

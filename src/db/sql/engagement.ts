@@ -3,7 +3,7 @@ import type { Queryable } from '../types'
 
 export type TallyKind = 'like' | 'copy'
 
-/** What one browser did: the prompts (by ID) whose cards it saw, and the ones it used. */
+/** What one browser did: the prompts and skills (by ID) whose cards it saw, and the ones it used. */
 export interface VisitorEvents {
   seen: string[]
   used: string[]
@@ -104,8 +104,8 @@ export async function addTally(
 }
 
 /**
- * Impressions and uses: each prompt once per browser per day per kind, published prompts only. One statement, one row
- * per browser per day (what it was already counted for) and at most one waiting row per kind, however big the batch.
+ * Impressions and uses: each prompt or skill once per browser per day per kind, published ones only. One statement, one
+ * row per browser per day (what it was already counted for) and at most one waiting row per kind, however big the batch.
  * A batch with nothing new in it writes nothing. The row is locked while it's updated, so two batches from one
  * browser arriving together can't both count the same thing. Returns how many were new.
  */
@@ -123,9 +123,10 @@ export async function recordEvents(
   if (!ids.length) return counted
   const { rows } = await q.query<{ kind: 'impression' | 'used'; n: number }>(
     `WITH sent AS (
-       SELECT DISTINCT e.kind, p.id, e.hash
+       SELECT DISTINCT e.kind, e.id, e.hash
        FROM unnest($3::text[], $4::text[], $5::integer[]) AS e(kind, id, hash)
-       JOIN prompts p ON p.id = e.id AND p.status = 'published'
+       WHERE EXISTS (SELECT 1 FROM prompts p WHERE p.id = e.id AND p.status = 'published')
+          OR EXISTS (SELECT 1 FROM skills k WHERE k.id = e.id AND k.status = 'published')
      ),
      before AS (
        INSERT INTO counted_today AS c (day, visitor_id, seen, used)

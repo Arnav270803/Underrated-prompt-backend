@@ -1,7 +1,8 @@
 import type { PromptStatus } from '../../contract/catalog'
 import type { Queryable } from '../types'
+import type { CreditColumns } from './credits'
 
-export interface PromptRow {
+export interface PromptRow extends CreditColumns {
   id: string
   author_id: string
   status: PromptStatus
@@ -18,6 +19,9 @@ export interface PromptRow {
   tips: string | null
   settings: string | null
   content_hash: string
+  admin_choice: boolean
+  import_key: string | null
+  import_hash: string | null
   reject_reason: string | null
   removed_by: 'author' | 'admin' | null
   removed_reason: string | null

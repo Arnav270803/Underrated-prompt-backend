@@ -108,9 +108,11 @@ export async function setUserBan(
   return rows[0] ?? null
 }
 
+/** What a creator has published: prompts and skills. */
 export async function countPublishedByAuthor(q: Queryable, authorId: string): Promise<number> {
   const { rows } = await q.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM prompts WHERE author_id = $1 AND status = 'published'`,
+    `SELECT ((SELECT count(*) FROM prompts WHERE author_id = $1 AND status = 'published')
+             + (SELECT count(*) FROM skills WHERE author_id = $1 AND status = 'published'))::int AS n`,
     [authorId],
   )
   return rows[0]?.n ?? 0

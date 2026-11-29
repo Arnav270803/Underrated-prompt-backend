@@ -17,12 +17,23 @@
  * stack. `--waf` turns the firewall on; leave it off until launch (docs/RUNBOOK.md).
  */
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { PROJECT_TAG, parameterNames } from '../infra/settings'
 import { parseAdminEmails } from '../src/core/admins'
-import { aws, awsJson, confirmAccount, profile, region, run, stackNames, stackOutputs, verifyAccount } from './aws-cli'
+import {
+  aws,
+  awsJson,
+  confirmAccount,
+  invokeLambda,
+  profile,
+  region,
+  run,
+  stackNames,
+  stackOutputs,
+  verifyAccount,
+} from './aws-cli'
 
 const args = process.argv.slice(2)
 const flag = (name: string) => {
@@ -39,26 +50,6 @@ async function confirm(question: string): Promise<boolean> {
   const answer = await rl.question(`${question} Type "yes" to continue: `)
   rl.close()
   return answer.trim().toLowerCase() === 'yes'
-}
-
-/** Invokes a Lambda with a payload passed through a file (nothing on the command line), returns its reply. */
-function invoke(functionName: string, payload: object): { ok: boolean; body: string } {
-  mkdirSync('.deploy', { recursive: true })
-  const input = join('.deploy', `payload-${randomBytes(4).toString('hex')}.json`)
-  const output = join('.deploy', 'invoke-result.json')
-  writeFileSync(input, JSON.stringify(payload))
-  try {
-    rmSync(output, { force: true })
-    const result = aws(
-      ['lambda', 'invoke', '--function-name', functionName, '--payload', `fileb://${input}`, output],
-      true,
-    )
-    const body = existsSync(output) ? readFileSync(output, 'utf8') : result.err
-    // A Lambda error still returns HTTP 200; the reply then carries errorMessage.
-    return { ok: result.ok && !body.includes('"errorMessage"'), body }
-  } finally {
-    rmSync(input, { force: true })
-  }
 }
 
 /* ---------------------------------------------------------------- frontend */
@@ -343,7 +334,7 @@ async function deployBackend() {
   console.log('\n2/3 Database logins and tables')
   const data = stackOutputs(dataStack)
   const migrateFn = data.MigrateFunctionName!
-  if (!invoke(migrateFn, { action: 'status' }).ok) {
+  if (!invokeLambda(migrateFn, { action: 'status' }).ok) {
     // First deploy: the migrator can't sign in yet. Set up the logins as the master user, whose password
     // CDK generated into Secrets Manager. It is read with your AWS login and handed to the Lambda once.
     console.log('  Setting up the database logins (first deploy)...')
@@ -352,10 +343,10 @@ async function deployBackend() {
         .out,
     )
     const { username, password } = JSON.parse(secret) as { username: string; password: string }
-    const setup = invoke(migrateFn, { action: 'bootstrap', masterUser: username, masterPassword: password })
+    const setup = invokeLambda(migrateFn, { action: 'bootstrap', masterUser: username, masterPassword: password })
     if (!setup.ok) throw new Error(`Database setup failed: ${setup.body}`)
   }
-  const migrated = invoke(migrateFn, { action: 'migrate' })
+  const migrated = invokeLambda(migrateFn, { action: 'migrate' })
   if (!migrated.ok) throw new Error(`Migrations failed: ${migrated.body}`)
   console.log(`  ${migrated.body}`)
 

@@ -5,8 +5,11 @@
  *        once; it isn't logged or stored. Safe to run again.
  *   { "action": "migrate" }   apply new migrations as the `migrator` role (IAM login), then give `app` access
  *   { "action": "status" }    list what has been applied
- *   { "action": "inventory" } read-only: how many prompts are in each state, and each one's ID, type and status
- *        (what the public lists must show: every `published` prompt that is `live`). Nothing private.
+ *   { "action": "inventory" } read-only: how many prompts and skills are in each state, and each one's ID, type and
+ *        status (what the public lists must show: every `published` one that is `live`). Nothing private.
+ *   { "action": "import", "items" }   posts prompts and skills made by others as the site's own account
+ *        (src/services/imports.ts). scripts/import-admin-choice.ts puts them together and sends them here: the database
+ *        is reachable from inside the VPC only, and from there GitHub isn't.
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -14,12 +17,32 @@ import { loadConfig } from '../config'
 import { createDb } from '../db'
 import { grantAppAccess, migrate } from '../db/migrate'
 import { createPostgresDb } from '../db/postgres'
-import { promptInventory } from '../db/sql/publishing'
+import { type InventoryRow, promptInventory, skillInventory } from '../db/sql/publishing'
 import { createLogger } from '../log'
+import { importItems, importRequest } from '../services/imports'
 
 type MigrateEvent =
   | { action?: 'migrate' | 'status' | 'inventory' }
   | { action: 'bootstrap'; masterUser: string; masterPassword: string }
+  | { action: 'import'; items: unknown }
+
+/** How many are in each state, and what each one is. */
+function summarize(rows: InventoryRow[]) {
+  const counts: Record<string, number> = {}
+  for (const row of rows) {
+    const state = row.status === 'published' && !row.live ? 'published (not live yet)' : row.status
+    counts[state] = (counts[state] ?? 0) + 1
+  }
+  const items = rows.map((row) => ({
+    id: row.id,
+    type: row.type,
+    status: row.status,
+    live: row.live,
+    adminChoice: row.admin_choice,
+    publishedAt: row.published_at?.toISOString() ?? null,
+  }))
+  return { counts, items }
+}
 
 export async function handler(event: MigrateEvent = {}) {
   const config = loadConfig()
@@ -58,22 +81,17 @@ export async function handler(event: MigrateEvent = {}) {
       return { applied: rows.map((r) => ({ version: r.version, appliedAt: r.applied_at.toISOString() })) }
     }
     if (event.action === 'inventory') {
-      const prompts = await promptInventory(db)
-      const counts: Record<string, number> = {}
-      for (const p of prompts) {
-        const state = p.status === 'published' && !p.live ? 'published (not live yet)' : p.status
-        counts[state] = (counts[state] ?? 0) + 1
-      }
-      return {
-        counts,
-        prompts: prompts.map((p) => ({
-          id: p.id,
-          type: p.type,
-          status: p.status,
-          live: p.live,
-          publishedAt: p.published_at?.toISOString() ?? null,
-        })),
-      }
+      const prompts = summarize(await promptInventory(db))
+      const skills = summarize(await skillInventory(db))
+      return { counts: prompts.counts, prompts: prompts.items, skillCounts: skills.counts, skills: skills.items }
+    }
+    if (event.action === 'import') {
+      const { items } = importRequest.parse({ items: event.items })
+      const result = await importItems({ db, clock: () => new Date(), log }, items)
+      const outcomes: Record<string, number> = {}
+      for (const { outcome } of result.results) outcomes[outcome] = (outcomes[outcome] ?? 0) + 1
+      log.info('Import', { account: result.account, ...outcomes })
+      return result
     }
     const result = await migrate(db, { dir: config.MIGRATIONS_DIR })
     await grantAppAccess(db)

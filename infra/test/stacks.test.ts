@@ -304,6 +304,9 @@ describe('CloudFront routing function', () => {
       '/share',
       '/share/k7Qp2xRm4T',
       '/p/cinematic-travel-portrait-k7Qp2xRm4T',
+      '/skills',
+      '/skills/',
+      '/skills/socratic-tutor-k7Qp2xRm4T',
     ]) {
       expect(route(uri)).toBe('/index.html')
     }
@@ -320,8 +323,11 @@ describe('CloudFront routing function', () => {
       'TelegramBot (like TwitterBot)',
     ]) {
       expect(route('/p/cinematic-travel-portrait-k7Qp2xRm4T', agent), agent).toBe('/og/k7Qp2xRm4T.html')
+      expect(route('/skills/socratic-tutor-Zz00000001', agent), agent).toBe('/og/Zz00000001.html')
     }
-    // Only prompt pages have previews.
-    expect(route('/trending', 'Twitterbot/1.0')).toBe('/index.html')
+    // Only a prompt's or a skill's page has a preview of its own.
+    for (const uri of ['/trending', '/skills', '/skills/', '/skills/socratic-tutor', '/u/k7Qp2xRm4T']) {
+      expect(route(uri, 'Twitterbot/1.0'), uri).toBe('/index.html')
+    }
   })
 })

@@ -2,14 +2,26 @@
 import type { PromptType } from '../contract/catalog'
 import type { CreatorItem } from '../contract/creator'
 import { FILE_PATHS } from '../contract/files'
-import type { Card, Profile, PromptDetail, PublicImage, Stats, Submission } from '../contract/schemas'
+import type {
+  Card,
+  CurationItem,
+  Profile,
+  PromptDetail,
+  PublicImage,
+  SkillCard,
+  SkillDetail,
+  Stats,
+  Submission,
+} from '../contract/schemas'
 import { avatarFolder, avatarKey } from '../core/avatar'
 import { IMAGE_FORMATS, type ImageFormat } from '../core/image'
 import { UPLOADS } from '../core/limits'
 import { toIso } from '../core/time'
 import type { CardRow } from '../db/sql/cards'
+import { type CreditColumns, creditDetailOf } from '../db/sql/credits'
 import type { ImageRow } from '../db/sql/images'
 import type { PromptRow } from '../db/sql/prompts'
+import type { SkillCardRow } from '../db/sql/skills'
 import type { UserRow } from '../db/sql/users'
 import type { Storage } from '../storage/types'
 
@@ -56,6 +68,26 @@ export function publicImageUrls(storage: Storage, promptId: string, imageId: str
   }
 }
 
+/** Who posted it, on a card. */
+function toAuthor(
+  row: { author_id: string; handle: string; display_name: string; avatar_live: string | null },
+  storage: Storage,
+): Card['author'] {
+  return {
+    handle: row.handle,
+    displayName: row.display_name,
+    avatarUrl: row.avatar_live ? publicAvatarUrl(storage, row.author_id, row.avatar_live) : undefined,
+  }
+}
+
+/** The part of a credit a card shows. */
+function toCardCredit(row: CreditColumns): Card['credit'] {
+  const credit = creditDetailOf(row)
+  return credit && { authors: credit.authors, sourceUrl: credit.sourceUrl, license: credit.license }
+}
+
+const adminChoice = (row: { admin_choice: boolean }) => (row.admin_choice ? (true as const) : undefined)
+
 export function toCard(row: CardRow, storage: Storage): Card {
   const images: PublicImage[] = row.images.map((image) => ({
     id: image.id,
@@ -77,11 +109,55 @@ export function toCard(row: CardRow, storage: Storage): Card {
     tags: row.tags,
     images,
     sampleOutput: optional(row.sample_output),
-    author: {
-      handle: row.handle,
-      displayName: row.display_name,
-      avatarUrl: row.avatar_live ? publicAvatarUrl(storage, row.author_id, row.avatar_live) : undefined,
-    },
+    author: toAuthor(row, storage),
+    credit: toCardCredit(row),
+    adminChoice: adminChoice(row),
+    publishedAt: toIso(row.published_at),
+  }
+}
+
+export function toSkillCard(row: SkillCardRow, storage: Storage): SkillCard {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    type: row.type as PromptType,
+    whatItDoes: row.what_it_does,
+    command: row.install.find((step) => step.command)?.command,
+    language: optional(row.language),
+    author: toAuthor(row, storage),
+    credit: toCardCredit(row),
+    adminChoice: adminChoice(row),
+    publishedAt: toIso(row.published_at),
+  }
+}
+
+export function toSkillDetail(row: SkillCardRow, storage: Storage): SkillDetail {
+  return {
+    ...toSkillCard(row, storage),
+    body: row.body,
+    install: row.install.map(({ label, command, text }) => ({ label, command, text })),
+    requirements: optional(row.requirements),
+    caveats: row.caveats,
+    credit: creditDetailOf(row),
+  }
+}
+
+/** A prompt or a skill, as the admin's list of them shows it. */
+export function toCurationItem(
+  kind: CurationItem['kind'],
+  row: CardRow | SkillCardRow,
+  storage: Storage,
+): CurationItem {
+  return {
+    kind,
+    id: row.id,
+    slug: row.slug,
+    title: 'name' in row ? row.name : row.title,
+    type: row.type as PromptType,
+    author: toAuthor(row, storage),
+    adminChoice: row.admin_choice,
+    credit: creditDetailOf(row) ?? null,
     publishedAt: toIso(row.published_at),
   }
 }
@@ -92,6 +168,7 @@ export function toCreatorItem(row: CardRow, stats: Stats | undefined): CreatorIt
     type: row.type as PromptType,
     variables: row.variables,
     showsResult: Boolean(row.sample_output) || row.images.some((image) => image.role === 'result'),
+    credited: Boolean(creditDetailOf(row)),
     stats: stats ?? NO_STATS,
   }
 }
@@ -102,6 +179,7 @@ export function toDetail(row: CardRow, storage: Storage): PromptDetail {
     tips: optional(row.tips),
     settings: optional(row.settings),
     videoUrl: optional(row.video_url),
+    credit: creditDetailOf(row),
   }
 }
 
@@ -145,6 +223,8 @@ export async function toSubmission(
     settings: optional(prompt.settings),
     videoUrl: optional(prompt.video_url),
     author: { handle: author.handle, displayName: author.display_name },
+    credit: creditDetailOf(prompt),
+    adminChoice: adminChoice(prompt),
     status: prompt.status,
     rejectReason: prompt.reject_reason,
     removedReason: prompt.removed_reason,

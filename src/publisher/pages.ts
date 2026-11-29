@@ -1,5 +1,6 @@
 /** The two non-JSON files: link-preview pages and the sitemap. All user text is escaped. */
-import type { PromptDetail } from '../contract/schemas'
+import { type Credit, creditSentence } from '../contract/credit'
+import type { PromptDetail, SkillDetail } from '../contract/schemas'
 
 const SITE_NAME = 'Underrated Prompts'
 
@@ -13,18 +14,51 @@ export function escapeHtml(value: string): string {
 }
 
 export const promptPath = (prompt: { id: string; slug: string }) => `/p/${prompt.slug}-${prompt.id}`
+export const skillPath = (skill: { id: string; slug: string }) => `/skills/${skill.slug}-${skill.id}`
 
-/**
- * What link previews (chat apps, social sites) read for a prompt. People who open it are sent on to the
- * real page.
- */
+interface PreviewImage {
+  url: string
+  width: number
+  height: number
+  alt: string
+}
+
+/** Who made it: the credit, or whoever posted it. */
+const byLine = ({ credit, author }: { credit?: Credit; author: { displayName: string } }) =>
+  credit ? `${creditSentence(credit)}, posted by ${author.displayName}` : `by ${author.displayName}`
+
+/** What link previews (chat apps, social sites) read for a prompt. */
 export function ogPage(prompt: PromptDetail, baseUrl: string): string {
+  return previewPage(baseUrl, {
+    path: promptPath(prompt),
+    title: prompt.title,
+    description: prompt.whatItDoes,
+    by: byLine(prompt),
+    image: prompt.images.find((i) => i.role === 'result') ?? prompt.images[0],
+  })
+}
+
+/** The same for a skill. */
+export function skillOgPage(skill: SkillDetail, baseUrl: string): string {
+  return previewPage(baseUrl, {
+    path: skillPath(skill),
+    title: `${skill.name} (agent skill)`,
+    description: skill.whatItDoes,
+    by: byLine(skill),
+  })
+}
+
+/** People who open a preview page are sent on to the real one. */
+function previewPage(
+  baseUrl: string,
+  item: { path: string; title: string; description: string; by: string; image?: PreviewImage },
+): string {
+  const { image } = item
   const base = baseUrl.replace(/\/+$/, '')
-  const url = escapeHtml(`${base}${promptPath(prompt)}`)
-  const path = escapeHtml(promptPath(prompt))
-  const image = prompt.images.find((i) => i.role === 'result') ?? prompt.images[0]
-  const title = escapeHtml(prompt.title)
-  const description = escapeHtml(prompt.whatItDoes)
+  const url = escapeHtml(`${base}${item.path}`)
+  const path = escapeHtml(item.path)
+  const title = escapeHtml(item.title)
+  const description = escapeHtml(item.description)
   const lines = [
     '<!doctype html>',
     '<html lang="en">',
@@ -44,7 +78,7 @@ export function ogPage(prompt: PromptDetail, baseUrl: string): string {
       `<meta property="og:image" content="${escapeHtml(`${base}${image.url}`)}">`,
       `<meta property="og:image:width" content="${image.width}">`,
       `<meta property="og:image:height" content="${image.height}">`,
-      `<meta property="og:image:alt" content="${escapeHtml(image.alt || prompt.title)}">`,
+      `<meta property="og:image:alt" content="${escapeHtml(image.alt || item.title)}">`,
       '<meta name="twitter:card" content="summary_large_image">',
     )
   } else {
@@ -54,7 +88,7 @@ export function ogPage(prompt: PromptDetail, baseUrl: string): string {
     `<meta http-equiv="refresh" content="0; url=${path}">`,
     '</head>',
     '<body>',
-    `<p><a href="${path}">${title}</a> by ${escapeHtml(prompt.author.displayName)}</p>`,
+    `<p><a href="${path}">${title}</a> ${escapeHtml(item.by)}</p>`,
     '</body>',
     '</html>',
     '',
@@ -66,6 +100,7 @@ export function sitemap(
   baseUrl: string,
   entries: {
     prompts: Array<{ id: string; slug: string; published_at: Date }>
+    skills: Array<{ id: string; slug: string; published_at: Date }>
     creators: Array<{ handle: string; last_published: Date }>
   },
 ): string {
@@ -79,7 +114,9 @@ export function sitemap(
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     url('/'),
     url('/trending'),
+    url('/skills'),
     ...entries.prompts.map((p) => url(promptPath(p), p.published_at)),
+    ...entries.skills.map((s) => url(skillPath(s), s.published_at)),
     ...entries.creators.map((c) => url(`/u/${encodeURIComponent(c.handle)}`, c.last_published)),
     '</urlset>',
     '',

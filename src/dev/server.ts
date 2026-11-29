@@ -6,6 +6,7 @@
  *   uploads        /dev-storage/*                              (stands in for S3's signed uploads)
  *   sign-in        POST /dev-auth/sign-in                      (stands in for Google sign-in)
  *   publisher      every 15 seconds, or POST /dev/publish      (every minute in AWS)
+ *   import         POST /dev/import                            (stands in for the migrate Lambda's "import")
  *
  * Data lives in .data/ (a PGlite database and the files). The demo prompts load on first start.
  * `npm run dev -- --reset` deletes .data and starts fresh.
@@ -24,6 +25,7 @@ import { parse } from '../http/validate'
 import { createLogger } from '../log'
 import { type PublisherResult, type PublisherTask, runPublisher } from '../publisher/run'
 import { createServices } from '../services'
+import { importItems, importRequest } from '../services/imports'
 import { LocalStorage } from '../storage/local'
 import { seedDemo } from './seed'
 
@@ -88,6 +90,12 @@ function publishNow(force: PublisherTask[] = []): Promise<PublisherResult> {
 }
 
 app.post('/dev/publish', async (c) => c.json(await publishNow()))
+
+/** Where `npm run import:admin-choice -- --server` sends what it put together. Never exists in AWS. */
+app.post('/dev/import', async (c) => {
+  const { items } = parse(importRequest, await c.req.json().catch(() => ({})))
+  return c.json(await importItems(deps, items))
+})
 
 // What CloudFront serves in AWS. No caching locally, so changes show at once.
 const files = serveStatic({ root: storage.publicDir, onFound: (_path, c) => c.header('Cache-Control', 'no-cache') })

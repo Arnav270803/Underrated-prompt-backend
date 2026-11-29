@@ -22,6 +22,10 @@ export const CONTENT_LIMITS = {
   moderationReason: 300,
   /** Impressions and uses reported in one request, together. */
   eventsPerBatch: 50,
+  /** Who made it, when it isn't the poster's own work. */
+  credit: { authors: 10, name: 80, url: 500, license: 80, changes: 300, notice: 6000 },
+  /** What the import may post: an author's own text, as it is, so longer than what is typed into the share form. */
+  imported: { body: 100_000, steps: 8, caveats: 8, line: 400 },
 } as const
 
 /** Images arrive as two WebP files made in the browser: a card-size thumbnail and the full image. */

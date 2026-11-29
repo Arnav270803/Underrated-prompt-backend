@@ -46,6 +46,8 @@ describe('migrations', () => {
       'outbox',
       'published_files',
       'prompt_related',
+      'skills',
+      'skill_stats',
       'app_state',
       'schema_migrations',
     ]) {
@@ -235,6 +237,77 @@ describe('migrations', () => {
         /unique constraint/,
       )
       expect(await insertVisitor(old, id(1), { counted: true, now: new Date() })).toBe(false)
+    } finally {
+      await old.close()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('0007 credits nobody, picks nothing, and the code before it still works', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'up-migrations-'))
+    const all = new URL('../migrations/', import.meta.url)
+    for (const file of (await readdir(all)).filter((name) => /^000[1-6]_/.test(name))) {
+      await copyFile(new URL(file, all), join(dir, file))
+    }
+    const old = await createTestDb({ dir })
+    const insert = (id: string) =>
+      old.query(
+        `INSERT INTO prompts (id, author_id, status, title, slug, type, what_it_does, body, content_hash)
+         VALUES ($1, (SELECT id FROM users), 'published', 'Title', 'title', 'image', 'Does a thing', 'Text', $1)`,
+        [id],
+      )
+    try {
+      await old.query(
+        `INSERT INTO users (cognito_sub, email, handle, display_name) VALUES ('s', 's@example.com', 'old', 'Old')`,
+      )
+      await insert('Before0001')
+      expect((await migrate(old)).applied[0]).toBe('0007_credits_choice_skills.sql')
+      // What the previous code goes on doing while a deploy is on.
+      await insert('Meanwhile1')
+      await old.query(
+        `INSERT INTO outbox (kind, ref) VALUES ('publish', 'Meanwhile1'), ('unpublish', 'x'), ('author', 'y')`,
+      )
+      const { rows } = await old.query(
+        `SELECT id, admin_choice, credit_authors, credit_source_url, credit_license, credit_license_url, credit_changes,
+                credit_notice, import_key, import_hash FROM prompts ORDER BY id`,
+      )
+      const none = {
+        admin_choice: false,
+        credit_authors: null,
+        credit_source_url: null,
+        credit_license: null,
+        credit_license_url: null,
+        credit_changes: null,
+        credit_notice: null,
+        import_key: null,
+        import_hash: null,
+      }
+      expect(rows).toEqual([
+        { id: 'Before0001', ...none },
+        { id: 'Meanwhile1', ...none },
+      ])
+
+      // The two new kinds of change, and no others.
+      await old.query(`INSERT INTO outbox (kind, ref) VALUES ('skill', 'a'), ('unskill', 'b')`)
+      await expect(old.query(`INSERT INTO outbox (kind, ref) VALUES ('other', 'c')`)).rejects.toThrow(
+        /check constraint/,
+      )
+      // Links are links, and one source makes one row.
+      await expect(old.query(`UPDATE prompts SET credit_source_url = 'javascript:alert(1)'`)).rejects.toThrow(
+        /check constraint/,
+      )
+      await expect(old.query(`UPDATE prompts SET credit_authors = '"me"'`)).rejects.toThrow(/check constraint/)
+      await old.query(`UPDATE prompts SET import_key = 'one' WHERE id = 'Before0001'`)
+      await expect(old.query(`UPDATE prompts SET import_key = 'one' WHERE id = 'Meanwhile1'`)).rejects.toThrow(
+        /unique constraint/,
+      )
+      // A new skill waits, like a new prompt.
+      await old.query(
+        `INSERT INTO skills (id, author_id, name, slug, type, what_it_does, body)
+         VALUES ('Skill00001', (SELECT id FROM users), 'one', 'one', 'fun', 'Does a thing', 'Text')`,
+      )
+      const skill = await old.query('SELECT status, admin_choice, install, caveats, live_at FROM skills')
+      expect(skill.rows).toEqual([{ status: 'pending', admin_choice: false, install: [], caveats: [], live_at: null }])
     } finally {
       await old.close()
       await rm(dir, { recursive: true, force: true })

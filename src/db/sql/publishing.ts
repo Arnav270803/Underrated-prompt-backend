@@ -13,6 +13,7 @@ import type { Db, Queryable } from '../types'
  * hourly and daily tables, and deletes it, all in one statement. Exactly the rows that were deleted get counted, even
  * while new ones keep arriving. The events are summed once, per prompt and hour; days and totals come from those sums.
  * The limits keep each run short after an outage; the next runs count the rest. Returns how many events were counted.
+ * Skills' impressions and uses wait in the same batches; they only have all-time sums.
  *
  * (It leaves `site_stats` alone: a new visitor's own transaction adds it to the total.)
  */
@@ -65,6 +66,17 @@ export async function countTallies(
          copies = prompt_stats_daily.copies + EXCLUDED.copies,
          impressions = prompt_stats_daily.impressions + EXCLUDED.impressions,
          used = prompt_stats_daily.used + EXCLUDED.used
+     ),
+     skill_totals AS (
+       INSERT INTO skill_stats (skill_id, impressions, used, updated_at)
+       SELECT k.id, COALESCE(sum(e.delta) FILTER (WHERE e.kind = 'impression'), 0),
+              COALESCE(sum(e.delta) FILTER (WHERE e.kind = 'used'), 0), $1
+       FROM events e JOIN skills k ON k.id = e.prompt_id
+       GROUP BY k.id
+       ON CONFLICT (skill_id) DO UPDATE SET
+         impressions = skill_stats.impressions + EXCLUDED.impressions,
+         used = skill_stats.used + EXCLUDED.used,
+         updated_at = EXCLUDED.updated_at
      ),
      totals AS (
        INSERT INTO prompt_stats (prompt_id, likes, copies, impressions, used, updated_at)
@@ -163,7 +175,7 @@ export async function ensureStatsRow(q: Queryable, promptId: string, now: Date):
 
 export interface OutboxEvent {
   id: string
-  kind: 'publish' | 'unpublish' | 'author'
+  kind: 'publish' | 'unpublish' | 'author' | 'skill' | 'unskill'
   ref: string
   payload: Record<string, unknown>
 }
@@ -205,6 +217,7 @@ export async function rankInputs(q: Queryable, now: Date): Promise<RankInput[]> 
   const { rows } = await q.query<{
     id: string
     type: PromptType
+    admin_choice: boolean
     published_at: Date
     likes: number
     copies: number
@@ -215,7 +228,7 @@ export async function rankInputs(q: Queryable, now: Date): Promise<RankInput[]> 
     week: number
     month: number
   }>(
-    `SELECT p.id, p.type, p.published_at,
+    `SELECT p.id, p.type, p.admin_choice, p.published_at,
             COALESCE(s.likes, 0) AS likes, COALESCE(s.copies, 0) AS copies,
             COALESCE(s.used, 0) AS used, COALESCE(s.impressions, 0) AS impressions,
             COALESCE(d.recent, 0)::float8 AS recent,
@@ -246,6 +259,7 @@ export async function rankInputs(q: Queryable, now: Date): Promise<RankInput[]> 
   return rows.map((r) => ({
     id: r.id,
     type: r.type,
+    adminChoice: r.admin_choice,
     publishedAt: r.published_at,
     likes: r.likes,
     copies: r.copies,
@@ -345,6 +359,13 @@ export async function promptsReferencing(q: Queryable, ids: string[]): Promise<s
 
 /* ---------------------------------------------------------------- what exists */
 
+/** Everything on the site, by whom: prompts and skills (as `i`). */
+const LIVE_ITEMS = `(
+  SELECT author_id, published_at FROM prompts WHERE status = 'published' AND live_at IS NOT NULL
+  UNION ALL
+  SELECT author_id, published_at FROM skills WHERE status = 'published' AND live_at IS NOT NULL
+) AS i`
+
 export async function publishedPromptIds(q: Queryable): Promise<string[]> {
   const { rows } = await q.query<{ id: string }>(
     `SELECT id FROM prompts WHERE status = 'published' AND live_at IS NOT NULL ORDER BY id`,
@@ -370,8 +391,7 @@ export async function creatorsById(q: Queryable, ids: string[]): Promise<Creator
   if (!ids.length) return []
   const { rows } = await q.query<CreatorRow>(
     `SELECT u.id, u.handle, u.display_name, u.bio, u.links, u.created_at, u.avatar, u.avatar_live,
-            (SELECT max(p.published_at) FROM prompts p
-             WHERE p.author_id = u.id AND p.status = 'published' AND p.live_at IS NOT NULL) AS last_published
+            (SELECT max(i.published_at) FROM ${LIVE_ITEMS} WHERE i.author_id = u.id) AS last_published
      FROM users u WHERE u.id = ANY($1::uuid[])`,
     [ids],
   )
@@ -379,9 +399,7 @@ export async function creatorsById(q: Queryable, ids: string[]): Promise<Creator
 }
 
 export async function creatorIdsWithPublished(q: Queryable): Promise<string[]> {
-  const { rows } = await q.query<{ author_id: string }>(
-    `SELECT DISTINCT author_id FROM prompts WHERE status = 'published' AND live_at IS NOT NULL`,
-  )
+  const { rows } = await q.query<{ author_id: string }>(`SELECT DISTINCT i.author_id FROM ${LIVE_ITEMS}`)
   return rows.map((r) => r.author_id)
 }
 
@@ -399,8 +417,7 @@ export async function creatorIdsWithNewStats(q: Queryable, since: Date): Promise
 export async function publishedAvatarRefs(q: Queryable): Promise<Array<{ id: string; avatar_live: string }>> {
   const { rows } = await q.query<{ id: string; avatar_live: string }>(
     `SELECT u.id, u.avatar_live FROM users u
-     WHERE u.avatar_live IS NOT NULL AND EXISTS (
-       SELECT 1 FROM prompts p WHERE p.author_id = u.id AND p.status = 'published' AND p.live_at IS NOT NULL)`,
+     WHERE u.avatar_live IS NOT NULL AND EXISTS (SELECT 1 FROM ${LIVE_ITEMS} WHERE i.author_id = u.id)`,
   )
   return rows
 }
@@ -416,18 +433,22 @@ export async function authorOfPrompts(q: Queryable, promptIds: string[]): Promis
 
 export async function sitemapEntries(q: Queryable): Promise<{
   prompts: Array<{ id: string; slug: string; published_at: Date }>
+  skills: Array<{ id: string; slug: string; published_at: Date }>
   creators: Array<{ handle: string; last_published: Date }>
 }> {
   const prompts = await q.query<{ id: string; slug: string; published_at: Date }>(
     `SELECT id, slug, published_at FROM prompts
      WHERE status = 'published' AND live_at IS NOT NULL ORDER BY published_at DESC, id`,
   )
+  const skills = await q.query<{ id: string; slug: string; published_at: Date }>(
+    `SELECT id, slug, published_at FROM skills
+     WHERE status = 'published' AND live_at IS NOT NULL ORDER BY published_at DESC, id`,
+  )
   const creators = await q.query<{ handle: string; last_published: Date }>(
-    `SELECT u.handle, max(p.published_at) AS last_published
-     FROM users u JOIN prompts p ON p.author_id = u.id AND p.status = 'published' AND p.live_at IS NOT NULL
+    `SELECT u.handle, max(i.published_at) AS last_published FROM users u JOIN ${LIVE_ITEMS} ON i.author_id = u.id
      GROUP BY u.handle ORDER BY u.handle`,
   )
-  return { prompts: prompts.rows, creators: creators.rows }
+  return { prompts: prompts.rows, skills: skills.rows, creators: creators.rows }
 }
 
 export interface InventoryRow {
@@ -436,17 +457,23 @@ export interface InventoryRow {
   status: string
   /** Out on the site (the publisher has put it in the lists). */
   live: boolean
+  admin_choice: boolean
   published_at: Date | null
 }
 
+const inventory = async (q: Queryable, table: 'prompts' | 'skills') =>
+  (
+    await q.query<InventoryRow>(
+      `SELECT id, type, status, live_at IS NOT NULL AS live, admin_choice, published_at FROM ${table}
+       ORDER BY status, published_at DESC NULLS LAST, id`,
+    )
+  ).rows
+
 /** For the operator: every prompt's ID, type and status, and whether it's live. Nothing private. */
-export async function promptInventory(q: Queryable): Promise<InventoryRow[]> {
-  const { rows } = await q.query<InventoryRow>(
-    `SELECT id, type, status, live_at IS NOT NULL AS live, published_at FROM prompts
-     ORDER BY status, published_at DESC NULLS LAST, id`,
-  )
-  return rows
-}
+export const promptInventory = (q: Queryable): Promise<InventoryRow[]> => inventory(q, 'prompts')
+
+/** The same for skills. */
+export const skillInventory = (q: Queryable): Promise<InventoryRow[]> => inventory(q, 'skills')
 
 export async function pendingCount(q: Queryable): Promise<number> {
   const { rows } = await q.query<{ n: number }>(`SELECT count(*)::int AS n FROM prompts WHERE status = 'pending'`)

@@ -1,9 +1,10 @@
 import type { ImageRole } from '../../contract/catalog'
 import type { ImageFormat } from '../../core/image'
 import type { Queryable } from '../types'
+import { type CreditColumns, creditColumns } from './credits'
 
 /** Everything needed to draw a published prompt's card or page, in one row. */
-export interface CardRow {
+export interface CardRow extends CreditColumns {
   id: string
   author_id: string
   slug: string
@@ -18,6 +19,7 @@ export interface CardRow {
   tips: string | null
   settings: string | null
   video_url: string | null
+  admin_choice: boolean
   published_at: Date
   handle: string
   display_name: string
@@ -28,7 +30,7 @@ export interface CardRow {
 
 const SELECT = `
   SELECT p.id, p.author_id, p.slug, p.title, p.type, p.what_it_does, p.body, p.variables, p.tools, p.tags,
-         p.sample_output, p.tips, p.settings, p.video_url, p.published_at,
+         p.sample_output, p.tips, p.settings, p.video_url, p.published_at, p.admin_choice, ${creditColumns('p')},
          u.handle, u.display_name, u.avatar_live,
          COALESCE((
            SELECT json_agg(json_build_object('id', i.id, 'role', i.role, 'alt', i.alt, 'format', i.format,

@@ -2,16 +2,16 @@
  * The publisher: turns the database into the files the site reads. It runs once a minute.
  *
  *   every run     add up the tallies → the two stats files; apply content changes from the outbox
- *   every 5 min   rankings: feeds and trending (also straight after any content change)
+ *   every 5 min   rankings: feeds, trending and the list of skills (also straight after any content change)
  *   hourly        creators' totals and badges, a 24th of the "More like this" lists, the sitemap, clean-up
  *   daily         like counters and the Visitors total re-checked against their tables, yesterday's "already counted"
  *                 marks cleared, the digest
- *   weekly        every prompt page rebuilt (in batches across runs), then files that shouldn't exist deleted
+ *   weekly        every prompt and skill page rebuilt (in batches across runs), then files that shouldn't exist deleted
  *
  * Outbox events are deleted only after their files are written, so a run that fails halfway is redone by the
  * next one. Every file is a pure function of the database, and unchanged files are never rewritten.
  */
-import { SORT_KEYS, TREND_WINDOWS, TYPE_FILTERS } from '../contract/catalog'
+import { FEED_SCOPES, SORT_KEYS, TREND_WINDOWS } from '../contract/catalog'
 import { summarizeCreator } from '../contract/creator'
 import { FILE_PATHS } from '../contract/files'
 import { FEED_LIMITS } from '../contract/limits'
@@ -21,7 +21,7 @@ import { randomId } from '../core/ids'
 import { IMAGE_FORMATS } from '../core/image'
 import { PUBLISHER, UPLOADS } from '../core/limits'
 import { mapLimit } from '../core/pool'
-import { sortIds, windowOrder } from '../core/ranking'
+import { points, sortIds, windowOrder } from '../core/ranking'
 import { RelatedIndex } from '../core/related'
 import { addMs, DAY, HOUR, MINUTE, SECOND, utcDay, utcHour } from '../core/time'
 import { loadCards, loadCardsByAuthors } from '../db/sql/cards'
@@ -60,12 +60,22 @@ import {
   statsOfPrompts,
 } from '../db/sql/publishing'
 import { deleteExpiredCounters } from '../db/sql/rate'
+import {
+  allSkillStats,
+  getSkill,
+  liveSkillIds,
+  liveSkillIdsByAuthor,
+  loadSkills,
+  loadSkillsByAuthors,
+  markSkillLive,
+  type SkillCardRow,
+} from '../db/sql/skills'
 import { acquireLease, getState, releaseLease, setState } from '../db/sql/state'
 import { countPublishedByAuthor, findUserByHandle, markAvatarLive } from '../db/sql/users'
 import type { Deps } from '../services/types'
-import { toCard, toCreatorItem, toDetail, toProfile } from '../services/views'
+import { toCard, toCreatorItem, toDetail, toProfile, toSkillCard, toSkillDetail } from '../services/views'
 import { CACHE } from '../storage'
-import { ogPage, sitemap } from './pages'
+import { ogPage, sitemap, skillOgPage } from './pages'
 import { FileWriter, type WriteStats } from './writer'
 
 export type PublisherTask = 'ranking' | 'hourly' | 'daily' | 'rebuild'
@@ -152,9 +162,11 @@ class Run {
   readonly tasks: string[] = []
   /** What this run has to (re)write. */
   readonly docs = new Set<string>()
+  readonly skillDocs = new Set<string>()
   readonly creators = new Set<string>()
   readonly oldHandles = new Set<string>()
   lists = false
+  skills = false
   search = false
   sitemap = false
   allCreators = false
@@ -237,9 +249,11 @@ class Run {
 
     // 5. Rankings.
     if (ranking || this.lists) await this.step('lists', () => this.writeLists())
+    if (ranking || this.skills) await this.step('skills', () => this.writeSkillList())
 
     // 6. Pages.
     await this.step('pages', () => this.writeDocs())
+    await this.step('skills', () => this.writeSkillDocs())
     await this.step('creators', () => this.writeCreators())
     if (this.search) await this.step('search', () => this.writeSearch())
     if (this.sitemap) await this.step('sitemap', () => this.writeSitemap())
@@ -290,20 +304,36 @@ class Run {
     const prompts: Record<string, [likes: number, copies: number, used: number, impressions: number]> = {}
     for (const s of await allPromptStats(this.db)) prompts[s.id] = [s.likes, s.copies, s.used, s.impressions]
     await this.writer.json(FILE_PATHS.promptStats, { prompts }, CACHE.stats)
+    const skills: Record<string, [used: number, impressions: number]> = {}
+    for (const s of await allSkillStats(this.db)) skills[s.id] = [s.used, s.impressions]
+    await this.writer.json(FILE_PATHS.skillStats, { skills }, CACHE.stats)
   }
 
   /* ---------------------------------------------------------------- content changes */
 
   async apply(event: OutboxEvent) {
-    if (event.kind === 'publish') return this.publish(event.ref)
-    if (event.kind === 'unpublish') return this.unpublish(event.ref)
-    return this.author(event.ref, event.payload as AuthorEvent)
+    switch (event.kind) {
+      case 'publish':
+        return this.publish(event.ref)
+      case 'unpublish':
+        return this.unpublish(event.ref)
+      case 'skill':
+        return this.publishSkill(event.ref)
+      case 'unskill':
+        return this.unpublishSkill(event.ref)
+      case 'author':
+        return this.author(event.ref, event.payload as AuthorEvent)
+    }
   }
 
-  /** An approval: copy the images out, then mark the prompt live so lists can show it. */
+  /**
+   * An approval: copy the images out, then mark the prompt live so lists can show it. (Or a change to a live one: the
+   * admin's flag or its credit. Then every page that shows its card is rewritten as well.)
+   */
   async publish(promptId: string) {
     const prompt = await getPrompt(this.db, promptId)
     if (prompt?.status !== 'published') return // removed again before this run got to it
+    if (prompt.live_at) for (const id of await promptsReferencing(this.db, [promptId])) this.docs.add(id)
     const images = await imagesForPrompts(this.db, [promptId])
     const copied: string[] = []
     const missing: string[] = []
@@ -356,6 +386,26 @@ class Run {
     await this.refreshRelated(await promptsReferencing(this.db, [promptId]))
   }
 
+  /** A skill that is published or was changed: its page, then it is live and the list shows it. */
+  async publishSkill(skillId: string) {
+    const skill = await getSkill(this.db, skillId)
+    if (skill?.status !== 'published') return
+    await this.syncAvatar(skill.author_id)
+    await markSkillLive(this.db, skillId, this.now)
+    this.skillDocs.add(skillId)
+    this.creators.add(skill.author_id)
+    this.skills = this.sitemap = true
+  }
+
+  /** A skill taken down: its page and preview go, and every list that showed it is rewritten. */
+  async unpublishSkill(skillId: string) {
+    const skill = await getSkill(this.db, skillId)
+    await this.writer.delete(FILE_PATHS.skill(skillId), { invalidate: true })
+    await this.writer.delete(FILE_PATHS.og(skillId), { invalidate: true })
+    if (skill) this.creators.add(skill.author_id)
+    this.skills = this.sitemap = true
+  }
+
   /** A profile edit: the creator's page, and if the name, handle or picture changed, every card of theirs. */
   async author(userId: string, payload: AuthorEvent) {
     this.creators.add(userId)
@@ -371,7 +421,8 @@ class Run {
     const ids = await publishedIdsByAuthor(this.db, userId)
     for (const id of ids) this.docs.add(id)
     for (const id of await promptsReferencing(this.db, ids)) this.docs.add(id)
-    this.lists = this.search = true
+    for (const id of await liveSkillIdsByAuthor(this.db, userId)) this.skillDocs.add(id)
+    this.lists = this.skills = this.search = true
   }
 
   /**
@@ -436,7 +487,8 @@ class Run {
     for (const id of batch) this.docs.add(id)
     if (batch.length < PUBLISHER.weeklyBatchSize) {
       // Last batch: everything else, then delete what shouldn't exist.
-      this.allCreators = this.search = this.sitemap = this.lists = this.sweep = true
+      for (const id of await liveSkillIds(this.db)) this.skillDocs.add(id)
+      this.allCreators = this.search = this.sitemap = this.lists = this.skills = this.sweep = true
       this.nextRebuild = { ...state, cursor: '', done: true, completedAt: this.now.toISOString() }
     } else {
       this.nextRebuild = { ...state, cursor: batch.at(-1)! }
@@ -486,21 +538,25 @@ class Run {
   }
 
   /**
-   * Every feed: each sort × all and each type, 20 cards a page, with as many pages as it takes. Every live prompt
-   * is on every list it belongs to (All has all of them, whatever their type), so nothing approved goes missing.
+   * Every feed: each sort × all, each type and the admin's choice, 20 cards a page, with as many pages as it takes. Every
+   * live prompt is on every list it belongs to (All has all of them, whatever their type), so nothing approved goes
+   * missing.
    */
   async writeLists() {
     this.tasks.push('ranking')
     const { pageSize, trendingSize } = FEED_LIMITS
     const inputs = await rankInputs(this.db, this.now)
-    const typeOf = new Map(inputs.map((i) => [i.id, i.type]))
+    const byId = new Map(inputs.map((i) => [i.id, i]))
     const files: Array<{ key: string; ids: string[]; content: (items: Card[]) => Record<string, unknown> }> = []
     const feedKeys = this.writer.keys().filter((key) => key.startsWith('data/feed/'))
 
     for (const sort of SORT_KEYS) {
       const ordered = sortIds(inputs, sort)
-      for (const type of TYPE_FILTERS) {
-        const ids = type === 'all' ? ordered : ordered.filter((id) => typeOf.get(id) === type)
+      for (const type of FEED_SCOPES) {
+        const ids = ordered.filter((id) => {
+          const input = byId.get(id)!
+          return type === 'all' || (type === 'choice' ? input.adminChoice : input.type === type)
+        })
         const pages = Math.max(1, Math.ceil(ids.length / pageSize))
         for (let page = 1; page <= pages; page++) {
           files.push({
@@ -563,6 +619,28 @@ class Run {
     }
   }
 
+  /** Every live skill's card in one file, most popular first (the points prompts are ranked by), newer first on ties. */
+  async writeSkillList() {
+    const score = (row: SkillCardRow) => points(row.impressions, row.used)
+    // (Newest first already, and the sort is stable.)
+    const rows = (await loadSkills(this.db)).sort((a, b) => score(b) - score(a))
+    await this.writer.json(FILE_PATHS.skills, { items: rows.map((row) => toSkillCard(row, this.storage)) }, CACHE.lists)
+  }
+
+  async writeSkillDocs() {
+    const rows = await loadSkills(this.db, [...this.skillDocs])
+    await mapLimit(rows, CONCURRENCY, async (row) => {
+      const skill = toSkillDetail(row, this.storage)
+      await this.writer.json(FILE_PATHS.skill(row.id), { skill }, CACHE.data)
+      await this.writer.text(
+        FILE_PATHS.og(row.id),
+        skillOgPage(skill, this.deps.config.PUBLIC_BASE_URL),
+        'text/html; charset=utf-8',
+        CACHE.og,
+      )
+    })
+  }
+
   async writeCreators() {
     const ids = new Set(this.creators)
     if (this.allCreators) for (const id of await creatorIdsWithPublished(this.db)) ids.add(id)
@@ -574,14 +652,19 @@ class Run {
         this.db,
         creators.map((c) => c.id),
       )
+      const skills = await loadSkillsByAuthors(
+        this.db,
+        creators.map((c) => c.id),
+      )
       const stats = await statsOfPrompts(
         this.db,
         [...cards.values()].flat().map((row) => row.id),
       )
       await mapLimit(creators, CONCURRENCY, async (creator) => {
         const key = FILE_PATHS.creator(creator.handle)
-        const rows = cards.get(creator.id)
-        if (!rows) {
+        const rows = cards.get(creator.id) ?? []
+        const theirSkills = skills.get(creator.id) ?? []
+        if (!rows.length && !theirSkills.length) {
           // Nothing of theirs is on the site (any more): no page, and no picture.
           if (this.writer.has(key)) await this.writer.delete(key, { invalidate: true })
           await this.setLiveAvatar(creator, null)
@@ -592,6 +675,7 @@ class Run {
           profile: toProfile(creator, this.storage),
           ...summarizeCreator(rows.map((row) => toCreatorItem(row, stats.get(row.id)))),
           prompts: rows.map((row) => toCard(row, this.storage)),
+          skills: theirSkills.length ? theirSkills.map((row) => toSkillCard(row, this.storage)) : undefined,
         }
         await this.writer.json(key, content, CACHE.data)
       })
@@ -622,9 +706,15 @@ class Run {
       FILE_PATHS.siteStats,
       FILE_PATHS.promptStats,
       FILE_PATHS.searchIndex,
+      FILE_PATHS.skills,
+      FILE_PATHS.skillStats,
       FILE_PATHS.sitemap,
       ...this.feedKeys,
     ])
+    for (const id of await liveSkillIds(this.db)) {
+      expected.add(FILE_PATHS.skill(id))
+      expected.add(FILE_PATHS.og(id))
+    }
     for (const id of await publishedPromptIds(this.db)) {
       expected.add(FILE_PATHS.prompt(id))
       expected.add(FILE_PATHS.og(id))

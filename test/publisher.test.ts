@@ -11,6 +11,9 @@ import {
   promptStatsFileSchema,
   searchIndexFileSchema,
   siteStatsFileSchema,
+  skillFileSchema,
+  skillStatsFileSchema,
+  skillsFileSchema,
   trendingFileSchema,
 } from '../src/contract/files'
 import { points } from '../src/core/ranking'
@@ -96,6 +99,9 @@ async function validateAll() {
     [/^data\/stats\/site\.json$/, siteStatsFileSchema],
     [/^data\/u\/[a-z0-9._]+\.json$/, creatorFileSchema],
     [/^data\/search\/index\.json$/, searchIndexFileSchema],
+    [/^data\/skills\/index\.json$/, skillsFileSchema],
+    [/^data\/skills\/[A-Za-z0-9]{10}\.json$/, skillFileSchema],
+    [/^data\/stats\/skills\.json$/, skillStatsFileSchema],
   ]
   const files = new Map<string, unknown>()
   for (const key of await allKeys()) {

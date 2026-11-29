@@ -3,7 +3,7 @@
  * Every file is JSON with `v` (format version) and `generatedAt`, except the link-preview pages and the sitemap.
  */
 import { z } from 'zod'
-import { SORT_KEYS, type SortKey, TREND_WINDOWS, type TrendWindow, TYPE_FILTERS, type TypeFilter } from './catalog'
+import { FEED_SCOPES, type FeedScope, SORT_KEYS, type SortKey, TREND_WINDOWS, type TrendWindow } from './catalog'
 import { BADGE_IDS, MAX_BADGES } from './creator'
 import {
   cardSchema,
@@ -12,6 +12,8 @@ import {
   profileSchema,
   promptDetailSchema,
   promptIdSchema,
+  skillCardSchema,
+  skillDetailSchema,
 } from './schemas'
 
 const int = z.number().int().nonnegative()
@@ -20,11 +22,11 @@ const envelope = { v: z.literal(1), generatedAt: z.iso.datetime() }
 export const feedFileSchema = z.object({
   ...envelope,
   sort: z.enum(SORT_KEYS),
-  type: z.enum(TYPE_FILTERS),
+  type: z.enum(FEED_SCOPES),
   page: z.number().int().min(1),
   /** How many pages exist for this sort and type: as many as it takes to list every live prompt in it. */
   pages: z.number().int().min(1),
-  /** Prompts in this list, across all pages: every live prompt of this type (or all of them, for `all`). */
+  /** Prompts in this list, across all pages: every live prompt of this type (`all`: all; `choice`: the admin's picks). */
   total: int,
   items: z.array(cardSchema),
 })
@@ -66,9 +68,19 @@ export const creatorFileSchema = z.object({
   /** The badges their pass shows (src/contract/creator.ts has the rules). */
   badges: z.array(z.enum(BADGE_IDS)).max(MAX_BADGES),
   prompts: z.array(cardSchema),
+  /** Skills they posted, newest first. (Files from before skills have none.) */
+  skills: z.array(skillCardSchema).optional(),
 })
 
 export const searchIndexFileSchema = z.object({ ...envelope, items: z.array(cardSchema) })
+
+/** Every live skill, most popular first (impressions + 50 × used; newer first on ties). The app filters it by category. */
+export const skillsFileSchema = z.object({ ...envelope, items: z.array(skillCardSchema) })
+
+export const skillFileSchema = z.object({ ...envelope, skill: skillDetailSchema })
+
+/** Counters for every live skill: [used, impressions]. */
+export const skillStatsFileSchema = z.object({ ...envelope, skills: z.record(promptIdSchema, z.tuple([int, int])) })
 
 export type FeedFile = z.infer<typeof feedFileSchema>
 export type TrendingFile = z.infer<typeof trendingFileSchema>
@@ -77,18 +89,25 @@ export type PromptStatsFile = z.infer<typeof promptStatsFileSchema>
 export type SiteStatsFile = z.infer<typeof siteStatsFileSchema>
 export type CreatorFile = z.infer<typeof creatorFileSchema>
 export type SearchIndexFile = z.infer<typeof searchIndexFileSchema>
+export type SkillsFile = z.infer<typeof skillsFileSchema>
+export type SkillFile = z.infer<typeof skillFileSchema>
+export type SkillStatsFile = z.infer<typeof skillStatsFileSchema>
 
 /** Where each file lives, relative to the site root. */
 export const FILE_PATHS = {
-  feed: (sort: SortKey, type: TypeFilter, page: number) => `data/feed/${sort}/${type}/${page}.json`,
+  feed: (sort: SortKey, scope: FeedScope, page: number) => `data/feed/${sort}/${scope}/${page}.json`,
   /** The folder holding one list's pages. */
-  feedPages: (sort: SortKey, type: TypeFilter) => `data/feed/${sort}/${type}/`,
+  feedPages: (sort: SortKey, scope: FeedScope) => `data/feed/${sort}/${scope}/`,
   trending: (window: TrendWindow) => `data/trending/${window}.json`,
   prompt: (id: string) => `data/p/${id}.json`,
   promptStats: 'data/stats/prompts.json',
   siteStats: 'data/stats/site.json',
   creator: (handle: string) => `data/u/${handle}.json`,
   searchIndex: 'data/search/index.json',
+  skills: 'data/skills/index.json',
+  skill: (id: string) => `data/skills/${id}.json`,
+  skillStats: 'data/stats/skills.json',
+  /** A prompt's link-preview page, or a skill's: IDs are never shared. */
   og: (id: string) => `og/${id}.html`,
   sitemap: 'sitemap.xml',
   image: (promptId: string, imageId: string, size: 'full' | 'thumb', extension: 'webp' | 'jpg' = 'webp') =>

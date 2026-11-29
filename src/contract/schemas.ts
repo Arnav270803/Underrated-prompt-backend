@@ -3,6 +3,7 @@
  */
 import { z } from 'zod'
 import { IMAGE_ROLES, PROMPT_STATUSES, PROMPT_TYPES, REPORT_REASONS, TOOLS } from './catalog'
+import type { Credit, CreditDetail } from './credit'
 import { IMAGE_LIMITS, CONTENT_LIMITS as L } from './limits'
 import { HANDLE_PATTERN, isHttpUrl, PROMPT_ID_PATTERN, TAG_PATTERN, UPLOAD_ID_PATTERN } from './text'
 
@@ -145,6 +146,43 @@ export const banRequest = z.object({
   reason: z.string().trim().max(L.moderationReason).default(''),
 })
 
+/** An address in a credit: a commit-pinned GitHub file can be long. */
+const creditUrlSchema = z
+  .string()
+  .trim()
+  .max(L.credit.url, 'That link is too long')
+  .refine(isHttpUrl, 'Use a full link starting with https://')
+
+/** Empty counts as left out. */
+const optionalText = (max: number, message: string) => z.string().trim().max(max, message).default('')
+const optionalUrl = z.union([z.literal(''), creditUrlSchema]).default('')
+
+/** Who made it and where it is from (admin, and the import). Everything but the authors may be left out. */
+export const creditRequest = z.object({
+  authors: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1, 'Who made it?').max(L.credit.name, 'That name is too long'),
+        url: optionalUrl,
+      }),
+    )
+    .min(1, 'Name at least one author')
+    .max(L.credit.authors, `Up to ${L.credit.authors} authors`),
+  sourceUrl: optionalUrl,
+  license: optionalText(L.credit.license, 'Use the short name, such as MIT'),
+  licenseUrl: optionalUrl,
+  changes: optionalText(L.credit.changes, 'Keep it to one sentence'),
+  notice: optionalText(L.credit.notice, 'That notice is too long'),
+})
+
+/** Admin: the Admin choice flag, and the credit (null takes it away). What is left out stays as it is. */
+export const curationRequest = z
+  .object({
+    adminChoice: z.boolean().optional(),
+    credit: creditRequest.nullable().optional(),
+  })
+  .refine((v) => v.adminChoice !== undefined || v.credit !== undefined, 'Nothing to change')
+
 /* ---------------------------------------------------------------- shared shapes in responses and files */
 
 export const statsSchema = z.object({
@@ -181,6 +219,20 @@ export const publicImageSchema = z.object({
   alt: z.string(),
 })
 
+/** Who made it, when it isn't the poster's own work: what a card shows... */
+export const creditSchema = z.object({
+  authors: z.array(z.object({ name: z.string(), url: z.string().optional() })).min(1),
+  sourceUrl: z.string().optional(),
+  license: z.string().optional(),
+}) satisfies z.ZodType<Credit>
+
+/** ...and what its page does. */
+export const creditDetailSchema = creditSchema.extend({
+  licenseUrl: z.string().optional(),
+  changes: z.string().optional(),
+  notice: z.string().optional(),
+}) satisfies z.ZodType<CreditDetail>
+
 /** What a prompt card in any grid needs, including the full text so "Copy prompt" works from the card. */
 export const cardSchema = z.object({
   id: promptIdSchema,
@@ -194,7 +246,11 @@ export const cardSchema = z.object({
   tags: z.array(z.string()),
   images: z.array(publicImageSchema),
   sampleOutput: z.string().optional(),
+  /** Who posted it. Who made it, if that is somebody else, is in `credit`. */
   author: authorSchema,
+  credit: creditSchema.optional(),
+  /** Picked by the admin. Left out otherwise. */
+  adminChoice: z.literal(true).optional(),
   publishedAt: z.iso.datetime(),
 })
 
@@ -202,7 +258,45 @@ export const promptDetailSchema = cardSchema.extend({
   tips: z.string().optional(),
   settings: z.string().optional(),
   videoUrl: z.string().optional(),
+  credit: creditDetailSchema.optional(),
 })
+
+/** One way to install a skill, or one step of it: a command to copy, or words. */
+export const installStepSchema = z.object({
+  label: z.string(),
+  command: z.string().optional(),
+  text: z.string().optional(),
+})
+
+/** An instruction pack for AI agents, as its card shows it. */
+export const skillCardSchema = z.object({
+  id: promptIdSchema,
+  slug: z.string(),
+  name: z.string(),
+  /** The same categories as prompts. */
+  type: z.enum(PROMPT_TYPES),
+  whatItDoes: z.string(),
+  /** The first command that installs it, for the card's copy button. Some are installed by hand. */
+  command: z.string().optional(),
+  /** What it is written in, when that isn't English. */
+  language: z.string().optional(),
+  author: authorSchema,
+  credit: creditSchema.optional(),
+  adminChoice: z.literal(true).optional(),
+  publishedAt: z.iso.datetime(),
+})
+
+export const skillDetailSchema = skillCardSchema.extend({
+  /** Its SKILL.md. */
+  body: z.string(),
+  install: z.array(installStepSchema),
+  requirements: z.string().optional(),
+  caveats: z.array(z.string()),
+  credit: creditDetailSchema.optional(),
+})
+
+/** A skill's counters: how often its card was seen and how many used it, counted like a prompt's. */
+export const skillStatsSchema = z.object({ impressions: int, used: int })
 
 export const profileSchema = z.object({
   handle: z.string(),
@@ -304,6 +398,22 @@ export const reportItemSchema = z.object({
 
 export const reportsResponse = z.object({ items: z.array(reportItemSchema) })
 
+/** A published prompt or skill, with what the admin can set on it. */
+export const curationItemSchema = z.object({
+  kind: z.enum(['prompt', 'skill']),
+  id: promptIdSchema,
+  slug: z.string(),
+  title: z.string(),
+  type: z.enum(PROMPT_TYPES),
+  author: authorSchema,
+  adminChoice: z.boolean(),
+  credit: creditDetailSchema.nullable(),
+  publishedAt: z.iso.datetime(),
+})
+
+/** What is an Admin choice or credited, newest first; or, searching, whatever has the words in its title (admin). */
+export const curationResponse = z.object({ items: z.array(curationItemSchema) })
+
 /** Creators' pictures, newest first (admin). */
 export const avatarsResponse = z.object({
   items: z.array(
@@ -346,12 +456,20 @@ export type ProfileInput = z.output<typeof profileRequest>
 export type AvatarRequest = z.input<typeof avatarRequest>
 export type UploadRequest = z.input<typeof uploadRequest>
 export type RejectRequest = z.input<typeof rejectRequest>
+export type CreditRequest = z.input<typeof creditRequest>
+export type CreditInput = z.output<typeof creditRequest>
+export type CurationRequest = z.input<typeof curationRequest>
+export type CurationInput = z.output<typeof curationRequest>
 
 export type Stats = z.infer<typeof statsSchema>
 export type Author = z.infer<typeof authorSchema>
 export type PublicImage = z.infer<typeof publicImageSchema>
 export type Card = z.infer<typeof cardSchema>
 export type PromptDetail = z.infer<typeof promptDetailSchema>
+export type InstallStep = z.infer<typeof installStepSchema>
+export type SkillCard = z.infer<typeof skillCardSchema>
+export type SkillDetail = z.infer<typeof skillDetailSchema>
+export type SkillStats = z.infer<typeof skillStatsSchema>
 export type Profile = z.infer<typeof profileSchema>
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>
 export type LikeResponse = z.infer<typeof likeResponse>
@@ -368,6 +486,8 @@ export type QueueItem = z.infer<typeof queueItemSchema>
 export type QueueResponse = z.infer<typeof queueResponse>
 export type ReportItem = z.infer<typeof reportItemSchema>
 export type ReportsResponse = z.infer<typeof reportsResponse>
+export type CurationItem = z.infer<typeof curationItemSchema>
+export type CurationResponse = z.infer<typeof curationResponse>
 export type AvatarsResponse = z.infer<typeof avatarsResponse>
 export type HealthResponse = z.infer<typeof healthResponse>
 export type ErrorResponse = z.infer<typeof errorResponse>

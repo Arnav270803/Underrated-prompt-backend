@@ -38,6 +38,12 @@ export function promptIdParam(c: Context): string {
   return parsed.data
 }
 
+export function skillIdParam(c: Context): string {
+  const parsed = promptIdSchema.safeParse(c.req.param('id'))
+  if (!parsed.success) throw fail.notFound('That skill was not found.')
+  return parsed.data
+}
+
 export function reportIdParam(c: Context): string {
   const id = c.req.param('id') ?? ''
   if (!/^\d{1,18}$/.test(id)) throw fail.notFound('That report was not found.')

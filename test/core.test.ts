@@ -165,6 +165,7 @@ describe('ranking', () => {
   const input = (id: string, over: Partial<RankInput>): RankInput => ({
     id,
     type: 'image',
+    adminChoice: false,
     publishedAt: new Date('2026-11-01T00:00:00Z'),
     likes: 0,
     copies: 0,
