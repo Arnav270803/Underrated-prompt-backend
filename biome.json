@@ -9,6 +9,8 @@
       "!**/.data",
       "!**/.deploy",
       "!**/coverage",
+      "!scripts/admin-choice/catalogs",
+      "!scripts/admin-choice-import-manifest.json",
       "!**/*.md",
       "!**/*.yml"
     ]

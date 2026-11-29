@@ -19,6 +19,7 @@
     "build:lambdas": "node scripts/build-lambdas.mjs",
     "sync:contract": "node scripts/sync-contract.mjs",
     "smoke": "tsx scripts/smoke.ts",
+    "import:admin-choice": "tsx scripts/import-admin-choice.ts",
     "loadtest": "tsx scripts/loadtest.ts",
     "rehearse": "tsx scripts/rehearse.ts",
     "synth": "npm run build:lambdas && cdk synth --quiet",

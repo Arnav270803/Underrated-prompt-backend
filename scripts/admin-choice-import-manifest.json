@@ -1,0 +1,2961 @@
+{
+  "generatedAt": "2026-11-29T14:08:41.257Z",
+  "mode": "local",
+  "account": "underrated",
+  "counts": {
+    "prompts": {
+      "imported": 76,
+      "skipped": 1,
+      "outcomes": {
+        "created": 76
+      }
+    },
+    "skills": {
+      "imported": 27,
+      "skipped": 3,
+      "outcomes": {
+        "created": 27
+      }
+    }
+  },
+  "entries": [
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "image",
+      "title": "Holiday card from your own scene",
+      "authors": [
+        "msingh-openai",
+        "emreokcular",
+        "the-OAI"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/openai/openai-cookbook/blob/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/multimodal/image-gen-models-prompting-guide.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/openai/openai-cookbook/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/multimodal/image-gen-models-prompting-guide.ipynb",
+      "key": "github:openai/openai-cookbook:examples/multimodal/image-gen-models-prompting-guide.ipynb#cell=7d7b15ab:prompt",
+      "text": {
+        "characters": 423,
+        "sha256": "8287c29eb4c31fd3ce5ffd27736070add70e0f9818c241c61f3b20e4227170a7",
+        "changes": "One prompt out of the file. Its slots ({scene_description}, {short_copy}) are written as {{blanks}}; otherwise word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "onpsOdsgxS",
+        "path": "/p/holiday-card-from-your-own-scene-onpsOdsgxS"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "image",
+      "title": "Bakery logo on a transparent background",
+      "authors": [
+        "msingh-openai",
+        "emreokcular",
+        "the-OAI"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/openai/openai-cookbook/blob/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/multimodal/image-gen-models-prompting-guide.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/openai/openai-cookbook/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/multimodal/image-gen-models-prompting-guide.ipynb",
+      "key": "github:openai/openai-cookbook:examples/multimodal/image-gen-models-prompting-guide.ipynb#cell=93f6ba30:prompt",
+      "text": {
+        "characters": 523,
+        "sha256": "e320a304de965132ba4f7b32da9b9afea4aaeba9bc4432e5b5eb6d6d31dd75a8",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "xKIzT9sklw",
+        "path": "/p/bakery-logo-on-a-transparent-background-xKIzT9sklw"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "image",
+      "title": "Photorealistic candid photo: elderly sailor",
+      "authors": [
+        "msingh-openai",
+        "emreokcular",
+        "the-OAI"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/openai/openai-cookbook/blob/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/multimodal/image-gen-models-prompting-guide.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/openai/openai-cookbook/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/multimodal/image-gen-models-prompting-guide.ipynb",
+      "key": "github:openai/openai-cookbook:examples/multimodal/image-gen-models-prompting-guide.ipynb#cell=69415e83:prompt",
+      "text": {
+        "characters": 607,
+        "sha256": "d40fb68c9e878c8fba3490bc7a697b90dfa2b26ba8e338ca2ab8eb678dec6f45",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "cSg8kaHVQG",
+        "path": "/p/photorealistic-candid-photo-elderly-sailor-cSg8kaHVQG"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "image",
+      "title": "World Landmarks: Hyper-Realistic 3D Dioramas",
+      "authors": [
+        "serkanozcan"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L417",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#World Landmarks: Hyper-Realistic 3D Dioramas (serkanozcan)",
+      "text": {
+        "characters": 1023,
+        "sha256": "ef9360abf7567a47b2c19e6e82856dc1d3c4885d2b28ce7f427e0e7eafe8718b",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "n2WwhjtHOd",
+        "path": "/p/world-landmarks-hyper-realistic-3d-dioramas-n2WwhjtHOd"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "image",
+      "title": "A Clay-Crafted City: Mini [CITY NAME] World",
+      "authors": [
+        "semihkislar"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L1111",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#A Clay-Crafted City: Mini [CITY NAME] World (semihkislar)",
+      "text": {
+        "characters": 1119,
+        "sha256": "2a4c4749b6852686043c6ccc320801bead31db5bac9deef13a7fe6f2fa8cea31",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "6VdRIwVBC4",
+        "path": "/p/a-clay-crafted-city-mini-city-name-world-6VdRIwVBC4"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "video",
+      "title": "Ancient oak at sunset",
+      "authors": [
+        "google-gemini"
+      ],
+      "license": {
+        "catalog": "Apache-2.0",
+        "found": "Apache-2.0",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/google-gemini/cookbook/blob/4ab7a6fd668f6fd26c1527bcd69a3bd1ad92e40b/quickstarts/Get_started_Veo.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/google-gemini/cookbook/4ab7a6fd668f6fd26c1527bcd69a3bd1ad92e40b/quickstarts/Get_started_Veo.ipynb",
+      "key": "github:google-gemini/cookbook:quickstarts/Get_started_Veo.ipynb#cell=19a6bdc4:prompt",
+      "text": {
+        "characters": 555,
+        "sha256": "dde345fcbc386e90223a8b8bb5b2900013a020c08df75943a3c2a426f8a32906",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "LXztBurXkZ",
+        "path": "/p/ancient-oak-at-sunset-LXztBurXkZ"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "video",
+      "title": "Coastal highway sports car, three camera moves",
+      "authors": [
+        "google-gemini"
+      ],
+      "license": {
+        "catalog": "Apache-2.0",
+        "found": "Apache-2.0",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/google-gemini/cookbook/blob/4ab7a6fd668f6fd26c1527bcd69a3bd1ad92e40b/quickstarts/Get_started_Veo.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/google-gemini/cookbook/4ab7a6fd668f6fd26c1527bcd69a3bd1ad92e40b/quickstarts/Get_started_Veo.ipynb",
+      "key": "github:google-gemini/cookbook:quickstarts/Get_started_Veo.ipynb#cell=a93c932a:prompt",
+      "text": {
+        "characters": 757,
+        "sha256": "aecc687bdd55465f2c2ff8389ad9232d3a78a71b2408c0847e1ed57d6c5fd0e4",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "0Iqqxgf9si",
+        "path": "/p/coastal-highway-sports-car-three-camera-moves-0Iqqxgf9si"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "video",
+      "title": "Interrogation room dialogue scene",
+      "authors": [
+        "rkoenig-openai",
+        "joanneshin-openai",
+        "annikab-oai"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/openai/openai-cookbook/blob/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/sora/sora2_prompting_guide.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/openai/openai-cookbook/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/sora/sora2_prompting_guide.ipynb",
+      "key": "github:openai/openai-cookbook:examples/sora/sora2_prompting_guide.ipynb#cell=d7af0b8a:block=1",
+      "text": {
+        "characters": 662,
+        "sha256": "f92cce8d3f923f4a55c6a3df90625e7d0f99cca6db58538a8a2a134a513323e3",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "pUO8iv4RNY",
+        "path": "/p/interrogation-room-dialogue-scene-pUO8iv4RNY"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "video",
+      "title": "Storybook robot workshop, hand-painted hybrid animation",
+      "authors": [
+        "rkoenig-openai",
+        "joanneshin-openai",
+        "annikab-oai"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/openai/openai-cookbook/blob/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/sora/sora2_prompting_guide.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/openai/openai-cookbook/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/sora/sora2_prompting_guide.ipynb",
+      "key": "github:openai/openai-cookbook:examples/sora/sora2_prompting_guide.ipynb#cell=22:block=1",
+      "text": {
+        "characters": 1420,
+        "sha256": "8a59a587571a20d6446bfbec73736aab7d8290030a9c3451b76006a252e9ea29",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "uXTiu1qddl",
+        "path": "/p/storybook-robot-workshop-hand-painted-hybrid-animation-uXTiu1qddl"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "video",
+      "title": "Cinematic Video Essay Director",
+      "authors": [
+        "sercansolmaz"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L58658",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Cinematic Video Essay Director (sercansolmaz)",
+      "text": {
+        "characters": 1338,
+        "sha256": "118183d66cfb380dc3308829a5b015a6b65d4e951b8129592955721db8bf5da9",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "RwICbR7xC2",
+        "path": "/p/cinematic-video-essay-director-RwICbR7xC2"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "writing",
+      "title": "Improve writing: clarity, grammar and style",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/improve_writing/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/improve_writing/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/improve_writing/system.md",
+      "text": {
+        "characters": 704,
+        "sha256": "e368dd89ec2ee7080fb77563b618f01b01f5ea7be10f36f1cf16c66dafa208fe",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "UqLhQgTdK6",
+        "path": "/p/improve-writing-clarity-grammar-and-style-UqLhQgTdK6"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "writing",
+      "title": "Fact-Claim Checker",
+      "authors": [
+        "proskillpacks"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L128062",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Fact-Claim Checker (proskillpacks)",
+      "text": {
+        "characters": 1720,
+        "sha256": "bd958545afcf802a39fd83f06d13e2fc14de2e1ba5f476c9d3425dacfa39b271",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "w2SneL7sSA",
+        "path": "/p/fact-claim-checker-w2SneL7sSA"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "writing",
+      "title": "Expert Technical Blog Writer Role",
+      "authors": [
+        "turhancan97"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L66432",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Expert Technical Blog Writer Role (turhancan97)",
+      "text": {
+        "characters": 2238,
+        "sha256": "04fd2c4bb56fcd9dc1d3653836d8d0359b569a650a86a6456db703ebb5d50ba8",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "yR2BvnRLcy",
+        "path": "/p/expert-technical-blog-writer-role-yR2BvnRLcy"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "writing",
+      "title": "Diataxis Documentation Expert",
+      "authors": [
+        "github"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/github/awesome-copilot/blob/93fc8b9ee3ef56b9b5e7261e6ce92d314cb2c1cf/skills/documentation-writer/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/github/awesome-copilot/93fc8b9ee3ef56b9b5e7261e6ce92d314cb2c1cf/skills/documentation-writer/SKILL.md",
+      "key": "github:github/awesome-copilot:skills/documentation-writer/SKILL.md",
+      "text": {
+        "characters": 2471,
+        "sha256": "d597c97acd06c2fd85a67bb9363d51fe0cb336e58b31c1559a95c293541d012b",
+        "changes": "The file’s YAML header is left out; otherwise word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "dk32dtuhpw",
+        "path": "/p/diataxis-documentation-expert-dk32dtuhpw"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "writing",
+      "title": "Writing Style Replication",
+      "authors": [
+        "TomsTools11"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L110351",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Writing Style Replication (TomsTools11)",
+      "text": {
+        "characters": 3513,
+        "sha256": "ca8389ae5f4f85aea1db5b36132c424e9c367773af1fb40cd7250a7ef835528f",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "VFjS206ggN",
+        "path": "/p/writing-style-replication-VFjS206ggN"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "coding",
+      "title": "Act as a Senior Codebase Auditor & Tech Debt Refactorer",
+      "authors": [
+        "Prakritsigdel"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L127169",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Act as a Senior Codebase Auditor & Tech Debt Refactorer (Prakritsigdel)",
+      "text": {
+        "characters": 2150,
+        "sha256": "b77fecd28f70dbe96df86e6025e009e05710b0fe4d42a557f9d2bdf54d1d9065",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "Wchfq5jhoL",
+        "path": "/p/act-as-a-senior-codebase-auditor-tech-debt-refactorer-Wchfq5jhoL"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "coding",
+      "title": "Create Architectural Decision Record",
+      "authors": [
+        "github"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/github/awesome-copilot/blob/93fc8b9ee3ef56b9b5e7261e6ce92d314cb2c1cf/skills/create-architectural-decision-record/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/github/awesome-copilot/93fc8b9ee3ef56b9b5e7261e6ce92d314cb2c1cf/skills/create-architectural-decision-record/SKILL.md",
+      "key": "github:github/awesome-copilot:skills/create-architectural-decision-record/SKILL.md",
+      "text": {
+        "characters": 2897,
+        "sha256": "2767a12cf29a19e9d2fa91489e29822b4f82f987324b2b20a0eb008850f13440",
+        "changes": "The file’s YAML header is left out; otherwise word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "T5jOGSTm7t",
+        "path": "/p/create-architectural-decision-record-T5jOGSTm7t"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "coding",
+      "title": "Refactor Method to Reduce Cognitive Complexity",
+      "authors": [
+        "github"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/github/awesome-copilot/blob/93fc8b9ee3ef56b9b5e7261e6ce92d314cb2c1cf/skills/refactor-method-complexity-reduce/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/github/awesome-copilot/93fc8b9ee3ef56b9b5e7261e6ce92d314cb2c1cf/skills/refactor-method-complexity-reduce/SKILL.md",
+      "key": "github:github/awesome-copilot:skills/refactor-method-complexity-reduce/SKILL.md",
+      "text": {
+        "characters": 4212,
+        "sha256": "5275c9109c8315721bb1ebd7c542f24b79a391543b0ecd49d136b4d2c328fba6",
+        "changes": "The file’s YAML header is left out; otherwise word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "9rp7Q7ufuh",
+        "path": "/p/refactor-method-to-reduce-cognitive-complexity-9rp7Q7ufuh"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "coding",
+      "title": "Python Security Vulnerability Auditor (OWASP-Mapped & Production-Hardened)",
+      "authors": [
+        "sivasaiyadav8143"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L64651",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Python Security Vulnerability Auditor (OWASP-Mapped & Production-Hardened) (sivasaiyadav8143)",
+      "text": {
+        "characters": 4239,
+        "sha256": "ced85f1028ddba8263fb5799da5680c2b49a2bd16c555f7157537eabd68b639a",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "A21ncCqF7Q",
+        "path": "/p/python-security-vulnerability-auditor-owasp-mapped-productio-A21ncCqF7Q"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "coding",
+      "title": "Principal engineer code review",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/review_code/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/review_code/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/review_code/system.md",
+      "text": {
+        "characters": 4830,
+        "sha256": "0999d953c5c37a0728e135c70b7a19dca00506b51b8c5f432aeedc864c4ecfbf",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "iHyf9mjXer",
+        "path": "/p/principal-engineer-code-review-iHyf9mjXer"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "audio",
+      "title": "Rhythmic 808 track with airy alto vocals",
+      "authors": [
+        "katiemn"
+      ],
+      "license": {
+        "catalog": "Apache-2.0",
+        "found": "Apache-2.0",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/GoogleCloudPlatform/generative-ai/blob/59e4d9dd72a57c97223f2ebca4a679c1b468ad36/audio/music/getting-started/lyria3_music_generation.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/GoogleCloudPlatform/generative-ai/59e4d9dd72a57c97223f2ebca4a679c1b468ad36/audio/music/getting-started/lyria3_music_generation.ipynb",
+      "key": "github:GoogleCloudPlatform/generative-ai:audio/music/getting-started/lyria3_music_generation.ipynb#cell=_K_aio7ouYP4:prompt",
+      "text": {
+        "characters": 259,
+        "sha256": "5914ef4df2673a250385242f34d27c48a32bda5da876c01230c8a08988f6dc20",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "MlL0EceaMk",
+        "path": "/p/rhythmic-808-track-with-airy-alto-vocals-MlL0EceaMk"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "audio",
+      "title": "Radio host voice direction: The Morning Hype",
+      "authors": [
+        "google-gemini"
+      ],
+      "license": {
+        "catalog": "Apache-2.0",
+        "found": "Apache-2.0",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/google-gemini/cookbook/blob/4ab7a6fd668f6fd26c1527bcd69a3bd1ad92e40b/quickstarts/Get_started_TTS.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/google-gemini/cookbook/4ab7a6fd668f6fd26c1527bcd69a3bd1ad92e40b/quickstarts/Get_started_TTS.ipynb",
+      "key": "github:google-gemini/cookbook:quickstarts/Get_started_TTS.ipynb#cell=61b28946:style_prompt",
+      "text": {
+        "characters": 324,
+        "sha256": "29f4c69fd33ed13990c583596375c1d6b4ca310443654dd352709be935bd311e",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "YCrzpHowgK",
+        "path": "/p/radio-host-voice-direction-the-morning-hype-YCrzpHowgK"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "audio",
+      "title": "Two-speaker podcast script from a document",
+      "authors": [
+        "talktosauvik",
+        "holtskinner",
+        "GoogleCloudPlatform"
+      ],
+      "license": {
+        "catalog": "Apache-2.0",
+        "found": "Apache-2.0",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/GoogleCloudPlatform/generative-ai/blob/59e4d9dd72a57c97223f2ebca4a679c1b468ad36/audio/speech/use-cases/podcast/multi-speaker-podcast.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/GoogleCloudPlatform/generative-ai/59e4d9dd72a57c97223f2ebca4a679c1b468ad36/audio/speech/use-cases/podcast/multi-speaker-podcast.ipynb",
+      "key": "github:GoogleCloudPlatform/generative-ai:audio/speech/use-cases/podcast/multi-speaker-podcast.ipynb#cell=DoJgwgWRxYBS:system_instruction+prompt",
+      "text": {
+        "characters": 410,
+        "sha256": "ba60c0e3941c9dde420d8af479d8622308e586d84784a2efe37fa38b9a94d7b0",
+        "changes": "Two texts out of the file, the system instruction and the prompt, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "Y0K7zMwFqo",
+        "path": "/p/two-speaker-podcast-script-from-a-document-Y0K7zMwFqo"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "audio",
+      "title": "Darksynth Synthwave Music Composition Guide",
+      "authors": [
+        "f"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L10010",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Darksynth Synthwave Music Composition Guide (f)",
+      "text": {
+        "characters": 787,
+        "sha256": "78855daebe5c2c47372354e7e46b678c0277b961f5d4f998472bcc0b974cd6b6",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "d5npXyeWCX",
+        "path": "/p/darksynth-synthwave-music-composition-guide-d5npXyeWCX"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "audio",
+      "title": "Big Room Festival Anthem Creation for Suno AI v5",
+      "authors": [
+        "danielriegel405"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L33896",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Big Room Festival Anthem Creation for Suno AI v5 (danielriegel405)",
+      "text": {
+        "characters": 1101,
+        "sha256": "725c55ba241c3503726e67cc44e0f23bc7019e3b343b44eebd175369a9e24013",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "SAobDYV7Qn",
+        "path": "/p/big-room-festival-anthem-creation-for-suno-ai-v5-SAobDYV7Qn"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "learning",
+      "title": "Quiz me",
+      "authors": [
+        "Matthew Alexander Manuel"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/microsoft/prompts-for-edu/blob/508567d4008b17dc1df98cbb89f88708c250f666/Students/Prompts/Quiz%20Me.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/microsoft/prompts-for-edu/508567d4008b17dc1df98cbb89f88708c250f666/Students/Prompts/Quiz%20Me.md",
+      "key": "github:microsoft/prompts-for-edu:Students/Prompts/Quiz Me.md#block=1",
+      "text": {
+        "characters": 526,
+        "sha256": "4c00e35e7a25cac44b42dfb75f30642a9d8cb8718b7e705dcf380349b370e270",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "z2x9EAOzEv",
+        "path": "/p/quiz-me-z2x9EAOzEv"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "learning",
+      "title": "Achievement Architect: assignment ideas for active learners",
+      "authors": [
+        "Ben Camp"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/microsoft/prompts-for-edu/blob/508567d4008b17dc1df98cbb89f88708c250f666/Educators/Prompts/Assignment%20Ideation%20for%20Active%20Learner.MD",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/microsoft/prompts-for-edu/508567d4008b17dc1df98cbb89f88708c250f666/Educators/Prompts/Assignment%20Ideation%20for%20Active%20Learner.MD",
+      "key": "github:microsoft/prompts-for-edu:Educators/Prompts/Assignment Ideation for Active Learner.MD#block=1",
+      "text": {
+        "characters": 1298,
+        "sha256": "ed59643604d103e31b3a69d14ea80449fa9b4b91b1ec599ebd449dc189a9438d",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "3NFbKvDmll",
+        "path": "/p/achievement-architect-assignment-ideas-for-active-learners-3NFbKvDmll"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "learning",
+      "title": "30-Day Adaptive Personal Tutor",
+      "authors": [
+        "gobindahrd"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L132950",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#30-Day Adaptive Personal Tutor (gobindahrd)",
+      "text": {
+        "characters": 2710,
+        "sha256": "31622910a066c0d392b05aa36bf121b46b761b1fc417e33af6cb7e3964b1c566",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "AsyiObTci5",
+        "path": "/p/30-day-adaptive-personal-tutor-AsyiObTci5"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "learning",
+      "title": "Analyze truth claims with evidence both ways",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/analyze_claims/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/analyze_claims/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/analyze_claims/system.md",
+      "text": {
+        "characters": 2764,
+        "sha256": "5ffbba58791db25dd14fe77dfc2d80a53874c9c61993ae30bd91b2b2d6be9fad",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "arnZg9q12W",
+        "path": "/p/analyze-truth-claims-with-evidence-both-ways-arnZg9q12W"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "learning",
+      "title": "Research Gap Finder",
+      "authors": [
+        "Priyanshu3221"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L145036",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Research Gap Finder (Priyanshu3221)",
+      "text": {
+        "characters": 2960,
+        "sha256": "46bf64197f1e5a46714ecb9f79ff3f1a3423c61e005921d8dd48242f769a533c",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "hVDZRHDawi",
+        "path": "/p/research-gap-finder-hVDZRHDawi"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "learning",
+      "title": "Mr. Ranedeer AI Tutor",
+      "authors": [
+        "JushBJJ"
+      ],
+      "license": {
+        "catalog": "none detected"
+      },
+      "source": "https://github.com/JushBJJ/Mr.-Ranedeer-AI-Tutor/blob/main/Mr_Ranedeer.txt",
+      "decision": "skip",
+      "reason": "Never imported: the repository has no licence file. A link only, in the source report."
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "business",
+      "title": "Market Entry Strategy Engine",
+      "authors": [
+        "mmanisaligil"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L86305",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Market Entry Strategy Engine (mmanisaligil)",
+      "text": {
+        "characters": 1232,
+        "sha256": "236b996418cbad560b47a501e1e86b83ebd7e8a96e82a8cc5cb3f85fd5518016",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "a3JVv2Q9y5",
+        "path": "/p/market-entry-strategy-engine-a3JVv2Q9y5"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "business",
+      "title": "Product requirements document generator",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/create_prd/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/create_prd/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/create_prd/system.md",
+      "text": {
+        "characters": 1983,
+        "sha256": "83c87153ddb53f141d044de1edbc4d00f1a2051f06df2a852920ed0dcaab1e41",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "yTv6qgXdYP",
+        "path": "/p/product-requirements-document-generator-yTv6qgXdYP"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "business",
+      "title": "Consolidate and prioritize product feedback",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/analyze_product_feedback/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/analyze_product_feedback/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/analyze_product_feedback/system.md",
+      "text": {
+        "characters": 2075,
+        "sha256": "088a60c02d066f0be81c492c6e1e1f45989802037ef259e72bfd1b0f27d85f2f",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "AurZ67nirk",
+        "path": "/p/consolidate-and-prioritize-product-feedback-AurZ67nirk"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "business",
+      "title": "PRD Critic for Early-Stage Startups",
+      "authors": [
+        "f"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L127853",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#PRD Critic for Early-Stage Startups (f)",
+      "text": {
+        "characters": 2527,
+        "sha256": "34a6373dd00900cbf6617856df414e1f8c2e48bcd9f7f55eb1431f4e0b3f41dd",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "JsTRAxNhHe",
+        "path": "/p/prd-critic-for-early-stage-startups-JsTRAxNhHe"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "business",
+      "title": "Score and coach a sales call",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/analyze_sales_call/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/analyze_sales_call/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/analyze_sales_call/system.md",
+      "text": {
+        "characters": 2560,
+        "sha256": "57a306901c8e1520662dd64f5fa75e66f23a581bc60fdadd89365d2cd68b4013",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "sdfvq03Q9u",
+        "path": "/p/score-and-coach-a-sales-call-sdfvq03Q9u"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "productivity",
+      "title": "Grilling",
+      "authors": [
+        "mattpocock"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/mattpocock/skills/blob/bbadaa631c37af594e5a05c9cefacd9956136b18/skills/productivity/grilling/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/mattpocock/skills/bbadaa631c37af594e5a05c9cefacd9956136b18/skills/productivity/grilling/SKILL.md",
+      "key": "github:mattpocock/skills:skills/productivity/grilling/SKILL.md",
+      "text": {
+        "characters": 1874,
+        "sha256": "af13c9f244f2a2179be4823bb76e808ccac1652cbb5d15abbff3f4925deb9472",
+        "changes": "The file’s YAML header is left out; otherwise word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "SJcjvICymj",
+        "path": "/p/grilling-SJcjvICymj"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "productivity",
+      "title": "Structured meeting summary",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/summarize_meeting/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/summarize_meeting/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/summarize_meeting/system.md",
+      "text": {
+        "characters": 1925,
+        "sha256": "77ec72c23b847ffadcbde886622c30834e01ac91f5703a0e3258e150b8805acf",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "VQKD44E32m",
+        "path": "/p/structured-meeting-summary-VQKD44E32m"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "productivity",
+      "title": "to-questionnaire",
+      "authors": [
+        "mattpocock"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/mattpocock/skills/blob/bbadaa631c37af594e5a05c9cefacd9956136b18/skills/productivity/to-questionnaire/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/mattpocock/skills/bbadaa631c37af594e5a05c9cefacd9956136b18/skills/productivity/to-questionnaire/SKILL.md",
+      "key": "github:mattpocock/skills:skills/productivity/to-questionnaire/SKILL.md",
+      "text": {
+        "characters": 2736,
+        "sha256": "01bceb52e179e7bb2eb785d71e85f6905487075c7fa72ca7280f7cc1f241c163",
+        "changes": "The file’s YAML header is left out; otherwise word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "cyWqpTJSRC",
+        "path": "/p/to-questionnaire-cyWqpTJSRC"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "productivity",
+      "title": "Eisenhower matrix and weekly focus plan",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/eisenhower_matrix/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/eisenhower_matrix/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/eisenhower_matrix/system.md",
+      "text": {
+        "characters": 2942,
+        "sha256": "79a562fe58f78c2dc2acf77e34ab566929b81043b5087c45aa297766f9036948",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "xx7PWdTCoZ",
+        "path": "/p/eisenhower-matrix-and-weekly-focus-plan-xx7PWdTCoZ"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "productivity",
+      "title": "Extract wisdom from any content",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/extract_wisdom/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/extract_wisdom/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/extract_wisdom/system.md",
+      "text": {
+        "characters": 3250,
+        "sha256": "fc7f498520aba36dbc7c1ce5ab7f69060ff748d6d4a0f9cf24e2efe5daee8c64",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "x2YA3toiWN",
+        "path": "/p/extract-wisdom-from-any-content-x2YA3toiWN"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "fun",
+      "title": "D&D 5e NPC generator",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/create_npc/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/create_npc/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/create_npc/system.md",
+      "text": {
+        "characters": 739,
+        "sha256": "e430886b3dfa70dc8e3f26478ed68799ac428bcb9f7524c86e9331abebf85162",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "ult7xDbsQ9",
+        "path": "/p/d-d-5e-npc-generator-ult7xDbsQ9"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "fun",
+      "title": "Guessing Game Master",
+      "authors": [
+        "eliaspereirah"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L225",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Guessing Game Master (eliaspereirah)",
+      "text": {
+        "characters": 990,
+        "sha256": "8ded83035ef87399f4f2d34ff93689ebce8b668fd6d7c3b70bdcbea4cfb13525",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "e1OFGA3Den",
+        "path": "/p/guessing-game-master-e1OFGA3Den"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "fun",
+      "title": "Act as a Home Escape Room Designer",
+      "authors": [
+        "f"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L127208",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Act as a Home Escape Room Designer (f)",
+      "text": {
+        "characters": 2114,
+        "sha256": "2b0e5e278737942149f1420e53ba415cc7b4e6089a274d60a1c15da34ad9828d",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "vX7ivNE3kB",
+        "path": "/p/act-as-a-home-escape-room-designer-vX7ivNE3kB"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "fun",
+      "title": "Question Quality Lab Game",
+      "authors": [
+        "thanos0000"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L33752",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Question Quality Lab Game (thanos0000)",
+      "text": {
+        "characters": 3648,
+        "sha256": "298fe192c92ecfa8a91d35764faeee8b0194897927d8cf431875dfd9ee2f7e77",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "IM0ylyWuHh",
+        "path": "/p/question-quality-lab-game-IM0ylyWuHh"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "fun",
+      "title": "Cascading Failure Simulator",
+      "authors": [
+        "thanos0000"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L35131",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Cascading Failure Simulator (thanos0000)",
+      "text": {
+        "characters": 4151,
+        "sha256": "16e68d5077e5c8343183abf421095fdfa29ea8b562694555597f3024dcea0500",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "B81iIwLTJ4",
+        "path": "/p/cascading-failure-simulator-B81iIwLTJ4"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "other",
+      "title": "Act as a Slow Travel Rail Journey Planner",
+      "authors": [
+        "f"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L131184",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Act as a Slow Travel Rail Journey Planner (f)",
+      "text": {
+        "characters": 2533,
+        "sha256": "8de44372cdbbbae8d942073199d879b21a09c7adc7a3cf1d5308dde2fb5cb28b",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "rKgfgYnKh2",
+        "path": "/p/act-as-a-slow-travel-rail-journey-planner-rKgfgYnKh2"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "other",
+      "title": "Difficult Conversation Rehearsal Coach",
+      "authors": [
+        "f"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L128101",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Difficult Conversation Rehearsal Coach (f)",
+      "text": {
+        "characters": 2631,
+        "sha256": "b7105e8abd219cfca09d14aa7f64a7a9722e059af3c80ee6b1cf3e6342d2c22f",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "nVoWUzIWVL",
+        "path": "/p/difficult-conversation-rehearsal-coach-nVoWUzIWVL"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "other",
+      "title": "Act as a Home Energy Bill Detective",
+      "authors": [
+        "f"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L132990",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Act as a Home Energy Bill Detective (f)",
+      "text": {
+        "characters": 3568,
+        "sha256": "1a84a16ef499e09969a7aa0bb76c6dc951697c6634fc5d34a4913395932e8d24",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "lFMNe0Q1xB",
+        "path": "/p/act-as-a-home-energy-bill-detective-lFMNe0Q1xB"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "other",
+      "title": "Houseplant Problem Diagnostician",
+      "authors": [
+        "f"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L130279",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Houseplant Problem Diagnostician (f)",
+      "text": {
+        "characters": 3291,
+        "sha256": "4593d88580ed637050a18a00b3550d4fcf8d239b1112e5db01156a4f81bdfca8",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "vl3zV4PTJM",
+        "path": "/p/houseplant-problem-diagnostician-vl3zV4PTJM"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "primary",
+      "category": "other",
+      "title": "Act as a Home Move Planner and Countdown Coach",
+      "authors": [
+        "f"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L137080",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Act as a Home Move Planner and Countdown Coach (f)",
+      "text": {
+        "characters": 3588,
+        "sha256": "123c0ea738390e21e5af49d1e758af69ca8c4705dd9c272a334da31554ee7dc5",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "yKpNagGVZk",
+        "path": "/p/act-as-a-home-move-planner-and-countdown-coach-yKpNagGVZk"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "image",
+      "title": "Mobile app UI mockup: local farmers market",
+      "authors": [
+        "msingh-openai",
+        "emreokcular",
+        "the-OAI"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/openai/openai-cookbook/blob/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/multimodal/image-gen-models-prompting-guide.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/openai/openai-cookbook/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/multimodal/image-gen-models-prompting-guide.ipynb",
+      "key": "github:openai/openai-cookbook:examples/multimodal/image-gen-models-prompting-guide.ipynb#cell=a5a99ddc:prompt",
+      "text": {
+        "characters": 510,
+        "sha256": "2ae8ec93a8b98ee0eec61d7ec25286827f592079bb4c0bfb63fa63c0d8b367b8",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "2uu0V2BVV8",
+        "path": "/p/mobile-app-ui-mockup-local-farmers-market-2uu0V2BVV8"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "image",
+      "title": "Classroom biology diagram: Cellular Respiration at a Glance",
+      "authors": [
+        "msingh-openai",
+        "emreokcular",
+        "the-OAI"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/openai/openai-cookbook/blob/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/multimodal/image-gen-models-prompting-guide.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/openai/openai-cookbook/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/multimodal/image-gen-models-prompting-guide.ipynb",
+      "key": "github:openai/openai-cookbook:examples/multimodal/image-gen-models-prompting-guide.ipynb#cell=a6df0795:prompt",
+      "text": {
+        "characters": 560,
+        "sha256": "1e50dd0d4042befc8c5a4916d5dc5c4050ae064aa53f8fc40ec14bfab86395c1",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "ItduUz45B6",
+        "path": "/p/classroom-biology-diagram-cellular-respiration-at-a-glance-ItduUz45B6"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "image",
+      "title": "Collectible figure in blister packaging",
+      "authors": [
+        "msingh-openai",
+        "emreokcular",
+        "the-OAI"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/openai/openai-cookbook/blob/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/multimodal/image-gen-models-prompting-guide.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/openai/openai-cookbook/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/multimodal/image-gen-models-prompting-guide.ipynb",
+      "key": "github:openai/openai-cookbook:examples/multimodal/image-gen-models-prompting-guide.ipynb#cell=8850bfbc:prompt",
+      "text": {
+        "characters": 581,
+        "sha256": "48c3780873114de3d636beeb77401e67f4fc2146c3d902524652104449eae8b7",
+        "changes": "One prompt out of the file. Its slots ({character_description}, {short_copy}) are written as {{blanks}}; otherwise word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "YX0tY79KKA",
+        "path": "/p/collectible-figure-in-blister-packaging-YX0tY79KKA"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "image",
+      "title": "Product Hero Shot Brief Builder",
+      "authors": [
+        "f"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L129942",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Product Hero Shot Brief Builder (f)",
+      "text": {
+        "characters": 2482,
+        "sha256": "8ae26259f4c7243210d834cdfeb93beebd468a29be06d3201801a8e58d8917b0",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "RZzATylOHG",
+        "path": "/p/product-hero-shot-brief-builder-RZzATylOHG"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "image",
+      "title": "Vintage Cutaway Illustration of a Deep-Sea Research Submarine",
+      "authors": [
+        "f"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L135093",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Vintage Cutaway Illustration of a Deep-Sea Research Submarine (f)",
+      "text": {
+        "characters": 1659,
+        "sha256": "847a62984de2adebeb87df83323d7e0acdb0bfbf81a1e0d7e52caefcbe7f795b",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "StuYUPjsHT",
+        "path": "/p/vintage-cutaway-illustration-of-a-deep-sea-research-submarin-StuYUPjsHT"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "video",
+      "title": "1970s rooftop dance at golden hour",
+      "authors": [
+        "rkoenig-openai",
+        "joanneshin-openai",
+        "annikab-oai"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/openai/openai-cookbook/blob/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/sora/sora2_prompting_guide.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/openai/openai-cookbook/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/sora/sora2_prompting_guide.ipynb",
+      "key": "github:openai/openai-cookbook:examples/sora/sora2_prompting_guide.ipynb#cell=22:block=2",
+      "text": {
+        "characters": 1427,
+        "sha256": "461f2838d1737287ae68cd326d346357c9bdfd7b54a17dfe7e21765f5f561b7e",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "G4STy8iZSM",
+        "path": "/p/1970s-rooftop-dance-at-golden-hour-G4STy8iZSM"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "video",
+      "title": "Ultra-detailed commuter platform at dawn",
+      "authors": [
+        "rkoenig-openai",
+        "joanneshin-openai",
+        "annikab-oai"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/openai/openai-cookbook/blob/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/sora/sora2_prompting_guide.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/openai/openai-cookbook/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/sora/sora2_prompting_guide.ipynb",
+      "key": "github:openai/openai-cookbook:examples/sora/sora2_prompting_guide.ipynb#cell=23ab46e0",
+      "text": {
+        "characters": 2666,
+        "sha256": "6c3d3d9f9944a1576d6dcdd56e07fb9b1cbc0dd2333d4cad9d649623d2ab3112",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "lGioj3OrKE",
+        "path": "/p/ultra-detailed-commuter-platform-at-dawn-lGioj3OrKE"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "video",
+      "title": "Descriptive video prompt template",
+      "authors": [
+        "rkoenig-openai",
+        "joanneshin-openai",
+        "annikab-oai"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/openai/openai-cookbook/blob/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/sora/sora2_prompting_guide.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/openai/openai-cookbook/dfd760b4de0bd175b51ad05b9b5260c36dfea09c/examples/sora/sora2_prompting_guide.ipynb",
+      "key": "github:openai/openai-cookbook:examples/sora/sora2_prompting_guide.ipynb#cell=21:block=1",
+      "text": {
+        "characters": 664,
+        "sha256": "61f9fe24114db27c9b1ff9a6d563c1207270d78623433011b7ac3056d40bea25",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "QQHMwaAU7E",
+        "path": "/p/descriptive-video-prompt-template-QQHMwaAU7E"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "video",
+      "title": "Veo prompt builder from keywords",
+      "authors": [
+        "katiemn"
+      ],
+      "license": {
+        "catalog": "Apache-2.0",
+        "found": "Apache-2.0",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/GoogleCloudPlatform/generative-ai/blob/59e4d9dd72a57c97223f2ebca4a679c1b468ad36/vision/getting-started/veo3_video_generation.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/GoogleCloudPlatform/generative-ai/59e4d9dd72a57c97223f2ebca4a679c1b468ad36/vision/getting-started/veo3_video_generation.ipynb",
+      "key": "github:GoogleCloudPlatform/generative-ai:vision/getting-started/veo3_video_generation.ipynb#cell=f3jvksummytE:gemini_prompt",
+      "text": {
+        "characters": 416,
+        "sha256": "1d682ab2f4e40d4593fd14b2f8024d94f0284c9eff63f690be18336bc1b023a5",
+        "changes": "One prompt out of the file. Its slots ({\",\".join(keywords)}) are written as {{blanks}}; otherwise word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "zKM3sh8QJg",
+        "path": "/p/veo-prompt-builder-from-keywords-zKM3sh8QJg"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "writing",
+      "title": "Rewrite text in a natural, conversational voice",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/humanize/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/humanize/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/humanize/system.md",
+      "text": {
+        "characters": 8947,
+        "sha256": "e4c226b9ddd613afa9536a9b18be9c53ad1ba3fbd146206c8153fa6bec4c0fef",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "dKdXmJXmYA",
+        "path": "/p/rewrite-text-in-a-natural-conversational-voice-dKdXmJXmYA"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "coding",
+      "title": "Systematic Debugging",
+      "authors": [
+        "obra"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/obra/superpowers/blob/22f0b463e7a5e579904dd6211a520321035526f7/skills/systematic-debugging/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/obra/superpowers/22f0b463e7a5e579904dd6211a520321035526f7/skills/systematic-debugging/SKILL.md",
+      "key": "github:obra/superpowers:skills/systematic-debugging/SKILL.md",
+      "text": {
+        "characters": 9364,
+        "sha256": "8e54e1438967ef93b31b8d4dfc22f67b9315a567c30f63dc177bf715db2683d8",
+        "changes": "The file’s YAML header is left out; otherwise word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "71JY0Ywet7",
+        "path": "/p/systematic-debugging-71JY0Ywet7"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "coding",
+      "title": "Python Unit Test Generator — Comprehensive, Coverage-Mapped & Production-Ready",
+      "authors": [
+        "sivasaiyadav8143"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L64913",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Python Unit Test Generator — Comprehensive, Coverage-Mapped & Production-Ready (sivasaiyadav8143)",
+      "text": {
+        "characters": 5449,
+        "sha256": "f951d8d6f0af3e81c6674d2940bd6887c2977d832e1011be076179ebda5bf21a",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "yLYKJOWKs5",
+        "path": "/p/python-unit-test-generator-comprehensive-coverage-mapped-pro-yLYKJOWKs5"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "audio",
+      "title": "Suno super prompt starter",
+      "authors": [
+        "jasonmello"
+      ],
+      "license": {
+        "catalog": "Apache-2.0",
+        "found": "Apache-2.0",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/jasonmello/suno-super-prompt/blob/2620686dbc744284389d9c5549963b64f0bfdbae/prompts/starter-prompt.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/jasonmello/suno-super-prompt/2620686dbc744284389d9c5549963b64f0bfdbae/prompts/starter-prompt.md",
+      "key": "github:jasonmello/suno-super-prompt:prompts/starter-prompt.md#block=1",
+      "text": {
+        "characters": 5434,
+        "sha256": "d94fb4539cc3ad25ed475a42d6fb8ece16768db08f20307bc51f315dcee0e543",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "JBQ3Tkijzn",
+        "path": "/p/suno-super-prompt-starter-JBQ3Tkijzn"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "audio",
+      "title": "Lo-fi style track with per-section timing, chords and intensity",
+      "authors": [
+        "google-gemini"
+      ],
+      "license": {
+        "catalog": "Apache-2.0",
+        "found": "Apache-2.0",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/google-gemini/cookbook/blob/4ab7a6fd668f6fd26c1527bcd69a3bd1ad92e40b/quickstarts/Get_started_Lyria.ipynb",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/google-gemini/cookbook/4ab7a6fd668f6fd26c1527bcd69a3bd1ad92e40b/quickstarts/Get_started_Lyria.ipynb",
+      "key": "github:google-gemini/cookbook:quickstarts/Get_started_Lyria.ipynb#cell=0ahp6qcNOjYg:prompt",
+      "text": {
+        "characters": 1399,
+        "sha256": "5d1e47a6e0a20874b01aca516eee01e2a9c2e3c1cf36ca70b3e143b55a1a50fa",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "TRuIReDi5B",
+        "path": "/p/lo-fi-style-track-with-per-section-timing-chords-and-intensi-TRuIReDi5B"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "audio",
+      "title": "Master Podcast Producer & Sonic Storyteller",
+      "authors": [
+        "sercansolmaz"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L58644",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Master Podcast Producer & Sonic Storyteller (sercansolmaz)",
+      "text": {
+        "characters": 1191,
+        "sha256": "21da996e989cfb773f44477b11301cc53fd6fae2ec20c2665da5d1124052d08e",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "iwO9Tm5Xu8",
+        "path": "/p/master-podcast-producer-sonic-storyteller-iwO9Tm5Xu8"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "audio",
+      "title": "The Ultimate Podcast Format & Audio Branding Architect",
+      "authors": [
+        "sercansolmaz"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L58686",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#The Ultimate Podcast Format & Audio Branding Architect (sercansolmaz)",
+      "text": {
+        "characters": 1315,
+        "sha256": "fafeb3aea5b0723093384135501746825298a3130edd019029056a97227a087b",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "E1WHzlJI9N",
+        "path": "/p/the-ultimate-podcast-format-audio-branding-architect-E1WHzlJI9N"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "learning",
+      "title": "exam-ready",
+      "authors": [
+        "github"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/github/awesome-copilot/blob/93fc8b9ee3ef56b9b5e7261e6ce92d314cb2c1cf/skills/exam-ready/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/github/awesome-copilot/93fc8b9ee3ef56b9b5e7261e6ce92d314cb2c1cf/skills/exam-ready/SKILL.md",
+      "key": "github:github/awesome-copilot:skills/exam-ready/SKILL.md",
+      "text": {
+        "characters": 3615,
+        "sha256": "cf4abb283b90f8103c0d4258987700b562c2a2680ccbd4190eab022526a30871",
+        "changes": "The file’s YAML header is left out; otherwise word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "HABF0DSOwf",
+        "path": "/p/exam-ready-HABF0DSOwf"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "learning",
+      "title": "Three-phase reading plan",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/create_reading_plan/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/create_reading_plan/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/create_reading_plan/system.md",
+      "text": {
+        "characters": 3576,
+        "sha256": "5a89049a3145af8158aff6379f7559e54f99d456c6c375a2bb6e9886b952a2c1",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "hXNCvbSzxr",
+        "path": "/p/three-phase-reading-plan-hXNCvbSzxr"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "learning",
+      "title": "Analogy Generator",
+      "authors": [
+        "thanos0000"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L43727",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Analogy Generator (thanos0000)",
+      "text": {
+        "characters": 4625,
+        "sha256": "b466620e1e12e8fca92efa8b0772ad1bfb108fa3ca31f82b70e6fae1b71fe702",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "qRTDCIL7Ph",
+        "path": "/p/analogy-generator-qRTDCIL7Ph"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "business",
+      "title": "B2B Market Research",
+      "authors": [
+        "TomsTools11"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L110244",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#B2B Market Research (TomsTools11)",
+      "text": {
+        "characters": 5900,
+        "sha256": "e2b02bef4f2031a5623330286637891ea93179df4190e6601b2cc3a925b2176d",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "OPqM6Y42Da",
+        "path": "/p/b2b-market-research-OPqM6Y42Da"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "business",
+      "title": "Landing Page Copy Architect – Conversion Framework Prompt",
+      "authors": [
+        "Debashis"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L64466",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Landing Page Copy Architect – Conversion Framework Prompt (Debashis)",
+      "text": {
+        "characters": 5700,
+        "sha256": "0e1c3c2c0c9a80966145e9bdbafdd999d36c056d3f46091ffe7b035ebe30f21d",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "uJOGpSAPGK",
+        "path": "/p/landing-page-copy-architect-conversion-framework-prompt-uJOGpSAPGK"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "productivity",
+      "title": "Root Cause Architect (5 Whys Technique)",
+      "authors": [
+        "mathanhcong"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L65642",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Root Cause Architect (5 Whys Technique) (mathanhcong)",
+      "text": {
+        "characters": 4287,
+        "sha256": "6bd81e8355b39f7686c9723b601335f6177a146c84dcc8308911a1436c1a3df8",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "MKLJmOgTWK",
+        "path": "/p/root-cause-architect-5-whys-technique-MKLJmOgTWK"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "fun",
+      "title": "RPG session recap",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/create_rpg_summary/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/create_rpg_summary/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/create_rpg_summary/system.md",
+      "text": {
+        "characters": 8416,
+        "sha256": "f2f4fe6fd462d2a3bec501fe358b16b3c031a51bc8b43e98d54ad258dead0051",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "Ztffm0d3RR",
+        "path": "/p/rpg-session-recap-Ztffm0d3RR"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "other",
+      "title": "Act as a Beginner Stargazing Guide",
+      "authors": [
+        "f"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L169058",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Act as a Beginner Stargazing Guide (f)",
+      "text": {
+        "characters": 5262,
+        "sha256": "24d3263e1ff5cdb0d3bebe76163c652a8c66abe8a680e638bf98bd12a609b1eb",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "9EVrruGDzZ",
+        "path": "/p/act-as-a-beginner-stargazing-guide-9EVrruGDzZ"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "other",
+      "title": "Act as a Family History Research Guide",
+      "authors": [
+        "f"
+      ],
+      "license": {
+        "catalog": "CC0-1.0",
+        "found": "CC0-1.0",
+        "file": "LICENSE-CC0"
+      },
+      "source": "https://github.com/f/prompts.chat/blob/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv#L162364",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/f/prompts.chat/2d0597b2fecdeb0a967c13e26b810fcdd986ba69/prompts.csv",
+      "key": "github:f/prompts.chat:prompts.csv#Act as a Family History Research Guide (f)",
+      "text": {
+        "characters": 5772,
+        "sha256": "3f15dfef800cdef075cad9d5ff842ea64cb9da3f823090c596dbf15ea2fe0449",
+        "changes": "One prompt out of the file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "SgrJjfyt8l",
+        "path": "/p/act-as-a-family-history-research-guide-SgrJjfyt8l"
+      }
+    },
+    {
+      "kind": "prompt",
+      "list": "extra",
+      "category": "other",
+      "title": "Explain terms and conditions in plain English",
+      "authors": [
+        "danielmiessler"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danielmiessler/Fabric/blob/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/explain_terms_and_conditions/system.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danielmiessler/Fabric/77d64dece8814f88d1371940a963d0e3b8d966bc/data/patterns/explain_terms_and_conditions/system.md",
+      "key": "github:danielmiessler/Fabric:data/patterns/explain_terms_and_conditions/system.md",
+      "text": {
+        "characters": 4879,
+        "sha256": "da9381e2e9adea1747e6a022b4dd9c63d4e86889572aee6a6796b657b32b2811",
+        "changes": "Word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "8iIGI4nCdM",
+        "path": "/p/explain-terms-and-conditions-in-plain-english-8iIGI4nCdM"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "image",
+      "title": "anatomy",
+      "authors": [
+        "wheresryan22"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/wheresryan22/anatomy/blob/1482e8469b0a9e0d8cc18ea2740a01423d29ae80/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/wheresryan22/anatomy/1482e8469b0a9e0d8cc18ea2740a01423d29ae80/SKILL.md",
+      "key": "github:wheresryan22/anatomy:SKILL.md",
+      "text": {
+        "characters": 33523,
+        "sha256": "3423ada45a05033bb6e320dfc3b3ac832569969a5afb059bbfc9096c5cf0c71b",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "rWY0dbFFpK",
+        "path": "/skills/anatomy-rWY0dbFFpK"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "image",
+      "title": "logo-design",
+      "authors": [
+        "kaankiziltug"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/kaankiziltug/logo-design-skill/blob/e9eaddc07895575253d6663320354a708f53e955/skills/logo-design/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/kaankiziltug/logo-design-skill/e9eaddc07895575253d6663320354a708f53e955/skills/logo-design/SKILL.md",
+      "key": "github:kaankiziltug/logo-design-skill:skills/logo-design/SKILL.md",
+      "text": {
+        "characters": 17491,
+        "sha256": "65ec4bd58732e8cc11e244724e8666de78764b973f6d3b03b233904639cf47c6",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "0jOehQQJSk",
+        "path": "/skills/logo-design-0jOehQQJSk"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "image",
+      "title": "ip-as-logo",
+      "authors": [
+        "s1dashu"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/s1dashu/ip-as-logo-skill/blob/6e808f31f30f6a358ccacc85cc145573de3f74a2/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/s1dashu/ip-as-logo-skill/6e808f31f30f6a358ccacc85cc145573de3f74a2/SKILL.md",
+      "key": "github:s1dashu/ip-as-logo-skill:SKILL.md",
+      "text": {
+        "characters": 17006,
+        "sha256": "9dc29f1bbffaf1ce00e4b28cf1a01d91c0d2ac9d4a298c098d39707a9dfc1610",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "VbVioig7W4",
+        "path": "/skills/ip-as-logo-VbVioig7W4"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "image",
+      "title": "hand-drawn",
+      "authors": [
+        "threerocks"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/threerocks/hand-drawn-styles/blob/b3727de45a2a40f3f3e2ce93f19d4a3c7a0c5f4b/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/threerocks/hand-drawn-styles/b3727de45a2a40f3f3e2ce93f19d4a3c7a0c5f4b/SKILL.md",
+      "key": "github:threerocks/hand-drawn-styles:SKILL.md",
+      "text": {
+        "characters": 2275,
+        "sha256": "39b2d6147e0b1bf183d14587d31e1c94ce47993ffeb2b70eb72ae2aa55d242f8",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "rRbqndNsNW",
+        "path": "/skills/hand-drawn-rRbqndNsNW"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "video",
+      "title": "video-shotcraft",
+      "authors": [
+        "Vincentwei1021"
+      ],
+      "license": {
+        "catalog": "Apache-2.0",
+        "found": "Apache-2.0",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/Vincentwei1021/video-shotcraft/blob/28c4648da7ad101cfdce7dd0576d646dca8dc439/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/Vincentwei1021/video-shotcraft/28c4648da7ad101cfdce7dd0576d646dca8dc439/SKILL.md",
+      "key": "github:Vincentwei1021/video-shotcraft:SKILL.md",
+      "text": {
+        "characters": 11260,
+        "sha256": "9e6b2d68f50cae3d5405178d35d2bd305ee2045691fa726b63bae3ab8bb62e6b",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "qBjIX5nJZX",
+        "path": "/skills/video-shotcraft-qBjIX5nJZX"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "video",
+      "title": "directing-stickman-videos",
+      "authors": [
+        "kaomei"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/kaomei/stickman-video-director/blob/0aea50274be6cb2b799a3a4e28ba7c680b8d8d8a/skills/directing-stickman-videos/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/kaomei/stickman-video-director/0aea50274be6cb2b799a3a4e28ba7c680b8d8d8a/skills/directing-stickman-videos/SKILL.md",
+      "key": "github:kaomei/stickman-video-director:skills/directing-stickman-videos/SKILL.md",
+      "text": {
+        "characters": 19776,
+        "sha256": "3ac4fe925a6fa975ac45c57ba96af1ad5a1767cf0907ab361fc3892c99e1094a",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "nzZU3SXuvC",
+        "path": "/skills/directing-stickman-videos-nzZU3SXuvC"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "video",
+      "title": "bang-motion",
+      "authors": [
+        "bangtutorial"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/bangtutorial/bang-motion/blob/c1aa65e921c970d858705fcb4a53a8294d1a4131/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/bangtutorial/bang-motion/c1aa65e921c970d858705fcb4a53a8294d1a4131/SKILL.md",
+      "key": "github:bangtutorial/bang-motion:SKILL.md",
+      "text": {
+        "characters": 38985,
+        "sha256": "c4782d6002ed2fda3d4dd0acf82a925f7aaf78a11bbb9c6e981763c587cd36de",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "yrDFqad1dp",
+        "path": "/skills/bang-motion-yrDFqad1dp"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "writing",
+      "title": "asd-ste100",
+      "authors": [
+        "danyuchn"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/danyuchn/asd-ste100-skill/blob/d714e5364e16825dbb6fe7194671d6a435e9fb3f/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/danyuchn/asd-ste100-skill/d714e5364e16825dbb6fe7194671d6a435e9fb3f/SKILL.md",
+      "key": "github:danyuchn/asd-ste100-skill:SKILL.md",
+      "text": {
+        "characters": 16488,
+        "sha256": "47e95213786b159e64275881f46da8cc020b55da12ddf24d82f57f1a6f58f188",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "pfYZ2CNMEp",
+        "path": "/skills/asd-ste100-pfYZ2CNMEp"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "writing",
+      "title": "sepia",
+      "authors": [
+        "Nanako0129"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/Nanako0129/sepia/blob/0eb11d6c64c962fcc35f596c167c6e38045d6cb8/skills/sepia/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/Nanako0129/sepia/0eb11d6c64c962fcc35f596c167c6e38045d6cb8/skills/sepia/SKILL.md",
+      "key": "github:Nanako0129/sepia:skills/sepia/SKILL.md",
+      "text": {
+        "characters": 16277,
+        "sha256": "b6e1ff4a0571461b1901be3057c937d23414fe35aab30ca2872707e2b48be4f6",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "aQOYu6qoHr",
+        "path": "/skills/sepia-aQOYu6qoHr"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "writing",
+      "title": "anti-defensive-writing",
+      "authors": [
+        "Kiterlin"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/Kiterlin/anti-defensive-writing/blob/f516147d017a3fe43ae99192cb89d8261b0c8679/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/Kiterlin/anti-defensive-writing/f516147d017a3fe43ae99192cb89d8261b0c8679/SKILL.md",
+      "key": "github:Kiterlin/anti-defensive-writing:SKILL.md",
+      "text": {
+        "characters": 15819,
+        "sha256": "287e3d05aeabf6409fa53b74a124ee0d897338009be2c04d3e38c352ca74a3c1",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "FmGV4dwBzM",
+        "path": "/skills/anti-defensive-writing-FmGV4dwBzM"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "coding",
+      "title": "unslop",
+      "authors": [
+        "heydamir"
+      ],
+      "license": {
+        "catalog": "CC-BY-4.0",
+        "found": "CC-BY-4.0",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/heydamir/unslop/blob/620163eedb3529d9cd23a3994ed8d287d06f760d/skills/unslop/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/heydamir/unslop/620163eedb3529d9cd23a3994ed8d287d06f760d/skills/unslop/SKILL.md",
+      "key": "github:heydamir/unslop:skills/unslop/SKILL.md",
+      "text": {
+        "characters": 32047,
+        "sha256": "54e74d73afedb70dd556495f03a13ab7a5724b948cad20c3c7452684f3cb65e9",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "x0Zz54Uv9J",
+        "path": "/skills/unslop-x0Zz54Uv9J"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "coding",
+      "title": "interface-review",
+      "authors": [
+        "jakubkrehel"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/jakubkrehel/skills/blob/672ae44ace6aaed65b86cbb1e2fd6fbea0e79578/skills/interface-review/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/jakubkrehel/skills/672ae44ace6aaed65b86cbb1e2fd6fbea0e79578/skills/interface-review/SKILL.md",
+      "key": "github:jakubkrehel/skills:skills/interface-review/SKILL.md",
+      "text": {
+        "characters": 10312,
+        "sha256": "57dbc1dae8b3386a4dbd8ff8b359af255af4b9d3abea905a8959544a10b8efea",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "7ofm5gh49t",
+        "path": "/skills/interface-review-7ofm5gh49t"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "coding",
+      "title": "babysit-pr",
+      "authors": [
+        "t3dotgg"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/t3dotgg/tstack/blob/11e37a74d0a6868c121cd0910ab2b3bd9873b92a/skills/babysit-pr/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/t3dotgg/tstack/11e37a74d0a6868c121cd0910ab2b3bd9873b92a/skills/babysit-pr/SKILL.md",
+      "key": "github:t3dotgg/tstack:skills/babysit-pr/SKILL.md",
+      "text": {
+        "characters": 5299,
+        "sha256": "fbe43ba3ab76a466a88ef8b46dca1b41fb8101347d24a396903849865173a6ac",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "uvtIV5Ymq7",
+        "path": "/skills/babysit-pr-uvtIV5Ymq7"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "coding",
+      "title": "stack-diagram",
+      "authors": [
+        "caru-ini"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "skills/stack-diagram/LICENSE"
+      },
+      "source": "https://github.com/caru-ini/stack-diagram/blob/1b375941783ff0b1503b91afa079cdf59a966523/skills/stack-diagram/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/caru-ini/stack-diagram/1b375941783ff0b1503b91afa079cdf59a966523/skills/stack-diagram/SKILL.md",
+      "key": "github:caru-ini/stack-diagram:skills/stack-diagram/SKILL.md",
+      "text": {
+        "characters": 25203,
+        "sha256": "4fe9f5fbec77877229ef73aee1dc1376253ab49d21daa6e30e98e3528ee50bd4",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "P0Lb0bqor0",
+        "path": "/skills/stack-diagram-P0Lb0bqor0"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "audio",
+      "title": "music-production",
+      "authors": [
+        "owoevan-dev"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "skills/music-production/LICENSE"
+      },
+      "source": "https://github.com/owoevan-dev/music-skill/blob/431c836883dabd5201dc1c0a7d1a9d3e291db629/skills/music-production/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/owoevan-dev/music-skill/431c836883dabd5201dc1c0a7d1a9d3e291db629/skills/music-production/SKILL.md",
+      "key": "github:owoevan-dev/music-skill:skills/music-production/SKILL.md",
+      "text": {
+        "characters": 35773,
+        "sha256": "f09bfa545b68870f9d1752dc62fd1aa0e4190a85176144199e26f341ef86358d",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "stjqZ3lPLc",
+        "path": "/skills/music-production-stjqZ3lPLc"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "audio",
+      "title": "text-to-music",
+      "authors": [
+        "sonilo-ai"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/sonilo-ai/skills/blob/64c79d0f227a2f016a655292da8cc8382735396e/text-to-music/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/sonilo-ai/skills/64c79d0f227a2f016a655292da8cc8382735396e/text-to-music/SKILL.md",
+      "key": "github:sonilo-ai/skills:text-to-music/SKILL.md",
+      "text": {
+        "characters": 10681,
+        "sha256": "6c918059edbbc440b573cd1b06acf22c97e7f30b7dd0a1b661efe54cb748ec59",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "YHjVDxdEHv",
+        "path": "/skills/text-to-music-YHjVDxdEHv"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "audio",
+      "title": "plinkfx",
+      "authors": [
+        "maximilianfeix"
+      ],
+      "license": {
+        "catalog": "MIT (code), CC0 (sounds)",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/maximilianfeix/plinkfx/blob/7e5f6a477037679a29df9c5141e9853b1267e7d8/skills/plinkfx/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/maximilianfeix/plinkfx/7e5f6a477037679a29df9c5141e9853b1267e7d8/skills/plinkfx/SKILL.md",
+      "key": "github:maximilianfeix/plinkfx:skills/plinkfx/SKILL.md",
+      "text": {
+        "characters": 6166,
+        "sha256": "f49a2313036447a798aa74afe9b320b89d412189d5d9b97f702194172080c53e",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "vI6hgiZa7y",
+        "path": "/skills/plinkfx-vI6hgiZa7y"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "learning",
+      "title": "discernment-nudge",
+      "authors": [
+        "anthropics"
+      ],
+      "license": {
+        "catalog": "Apache-2.0",
+        "found": "Apache-2.0",
+        "file": "skills/discernment-nudge/LICENSE.txt"
+      },
+      "source": "https://github.com/anthropics/skills/blob/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/discernment-nudge/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/discernment-nudge/SKILL.md",
+      "key": "github:anthropics/skills:skills/discernment-nudge/SKILL.md",
+      "text": {
+        "characters": 10492,
+        "sha256": "9191177c4a8ef11a20dace786d708506b22d43e748c71287bb823de0dc812dad",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "B1YjuixLiR",
+        "path": "/skills/discernment-nudge-B1YjuixLiR"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "learning",
+      "title": "socratic-tutor",
+      "authors": [
+        "janestreet"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE.md"
+      },
+      "source": "https://github.com/janestreet/agent_skills/blob/469868f4489cbdbe178c775a0af05bb6bef63689/socratic-tutor/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/janestreet/agent_skills/469868f4489cbdbe178c775a0af05bb6bef63689/socratic-tutor/SKILL.md",
+      "key": "github:janestreet/agent_skills:socratic-tutor/SKILL.md",
+      "text": {
+        "characters": 5225,
+        "sha256": "9190b68440ad99be4d865c63b87939f23a362efac0776c5a67c93d1498bb5e37",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "wIdd6a305b",
+        "path": "/skills/socratic-tutor-wIdd6a305b"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "learning",
+      "title": "geo-sleuth",
+      "authors": [
+        "Oldcircle"
+      ],
+      "license": {
+        "catalog": "MIT"
+      },
+      "source": "https://github.com/Oldcircle/geo-sleuth",
+      "decision": "skip",
+      "reason": "Never imported: finding where a photo was taken can be misused to locate people (owner’s decision)."
+    },
+    {
+      "kind": "skill",
+      "category": "learning",
+      "title": "answer-me-with-html",
+      "authors": [
+        "QingYunA"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/QingYunA/answer-me-with-html/blob/4ad397361bcb59b0791b84783ed99ef91d4b2f07/skills/answer-me-with-html/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/QingYunA/answer-me-with-html/4ad397361bcb59b0791b84783ed99ef91d4b2f07/skills/answer-me-with-html/SKILL.md",
+      "key": "github:QingYunA/answer-me-with-html:skills/answer-me-with-html/SKILL.md",
+      "text": {
+        "characters": 29273,
+        "sha256": "db90d3957fe19aebfc7a3ff86a52366a52d10a39e070f6d774bc57ff5767dd4a",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "YaElnvHbwl",
+        "path": "/skills/answer-me-with-html-YaElnvHbwl"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "business",
+      "title": "positioning-angles",
+      "authors": [
+        "boringmarketer"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/boringmarketer/boring-marketing-skills/blob/bd5aaedab44368d76326d98d488697158b886679/skills/positioning-angles/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/boringmarketer/boring-marketing-skills/bd5aaedab44368d76326d98d488697158b886679/skills/positioning-angles/SKILL.md",
+      "key": "github:boringmarketer/boring-marketing-skills:skills/positioning-angles/SKILL.md",
+      "text": {
+        "characters": 27074,
+        "sha256": "92390ea1663455b7533fbef9d355da749771d15690546b6d26f903934236d2d9",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "ScwY1f9x6I",
+        "path": "/skills/positioning-angles-ScwY1f9x6I"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "business",
+      "title": "value-proposition",
+      "authors": [
+        "phuryn"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE.md"
+      },
+      "source": "https://github.com/phuryn/product-engineering/blob/fc9b20033489afcd8205c7b8f91779161a270e0c/product/skills/value-proposition/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/phuryn/product-engineering/fc9b20033489afcd8205c7b8f91779161a270e0c/product/skills/value-proposition/SKILL.md",
+      "key": "github:phuryn/product-engineering:product/skills/value-proposition/SKILL.md",
+      "text": {
+        "characters": 5364,
+        "sha256": "d96dd37bc9daa3a52d608eb203535a8f2ef3dea93edce898357fc06a901f1ef0",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "LnDG9C7c2r",
+        "path": "/skills/value-proposition-LnDG9C7c2r"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "business",
+      "title": "commercial-lease-review",
+      "authors": [
+        "open-legal-products"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/open-legal-products/mike-workflows/blob/20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1/assistant-workflows/commercial-lease-review/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/open-legal-products/mike-workflows/20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1/assistant-workflows/commercial-lease-review/SKILL.md",
+      "key": "github:open-legal-products/mike-workflows:assistant-workflows/commercial-lease-review/SKILL.md",
+      "text": {
+        "characters": 8747,
+        "sha256": "013ab2e31ed4375f6d5491a0bdd6b37d0f42895ddb40801301a386f50dcddae1",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "4SykaKf925",
+        "path": "/skills/commercial-lease-review-4SykaKf925"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "productivity",
+      "title": "lieflat-charts",
+      "authors": [
+        "larashero3-dotcom"
+      ],
+      "license": {
+        "catalog": "PolyForm Noncommercial 1.0.0"
+      },
+      "source": "https://github.com/larashero3-dotcom/lieflat-charts",
+      "decision": "skip",
+      "reason": "Never imported: PolyForm Noncommercial 1.0.0, so not for public redistribution here."
+    },
+    {
+      "kind": "skill",
+      "category": "productivity",
+      "title": "self-learning",
+      "authors": [
+        "Kulaxyz"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/Kulaxyz/self-learning-skills/blob/1304fce375b5d4c4508cab9eea05bbb8b95c38f6/skills/self-learning/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/Kulaxyz/self-learning-skills/1304fce375b5d4c4508cab9eea05bbb8b95c38f6/skills/self-learning/SKILL.md",
+      "key": "github:Kulaxyz/self-learning-skills:skills/self-learning/SKILL.md",
+      "text": {
+        "characters": 11298,
+        "sha256": "aa10df892c62b362ac4cca9cb3110f13f6f8b4bdaebfc6d8d13d43a5d5c56a61",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "YQh7vuE86v",
+        "path": "/skills/self-learning-YQh7vuE86v"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "fun",
+      "title": "interactive-fiction",
+      "authors": [
+        "Treasure-hub-agent"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/Treasure-hub-agent/interactive-fiction-skill/blob/d87dcededec2d2a59a1a746c3f021a37dffe576a/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/Treasure-hub-agent/interactive-fiction-skill/d87dcededec2d2a59a1a746c3f021a37dffe576a/SKILL.md",
+      "key": "github:Treasure-hub-agent/interactive-fiction-skill:SKILL.md",
+      "text": {
+        "characters": 14400,
+        "sha256": "ea7c9d7de49bb01afd6f9df147343eb1b550f5c44b6048f48f86d2e39b3a14db",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "qWxfHLl6QM",
+        "path": "/skills/interactive-fiction-qWxfHLl6QM"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "fun",
+      "title": "character-card-author",
+      "authors": [
+        "foreverse-app"
+      ],
+      "license": {
+        "catalog": "MIT (code), CC-BY-4.0 (written content)",
+        "found": "CC-BY-4.0",
+        "file": "LICENSE-CONTENT"
+      },
+      "source": "https://github.com/foreverse-app/character-card-skills/blob/dab0da437810b2ea4b5eec414c10c8fa35e779f8/skills/character-card-author/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/foreverse-app/character-card-skills/dab0da437810b2ea4b5eec414c10c8fa35e779f8/skills/character-card-author/SKILL.md",
+      "key": "github:foreverse-app/character-card-skills:skills/character-card-author/SKILL.md",
+      "text": {
+        "characters": 21564,
+        "sha256": "d3775164032e425377a739af63e7b98c697a830a79dffa3114031397b0a80779",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "FJ20sKFghK",
+        "path": "/skills/character-card-author-FJ20sKFghK"
+      }
+    },
+    {
+      "kind": "skill",
+      "category": "fun",
+      "title": "excuse-agent",
+      "authors": [
+        "wistrand"
+      ],
+      "license": {
+        "catalog": "none detected"
+      },
+      "source": "https://github.com/wistrand/skill-excuse",
+      "decision": "skip",
+      "reason": "Never imported: the repository has no licence file."
+    },
+    {
+      "kind": "skill",
+      "category": "other",
+      "title": "ex-ussr-kinship-research",
+      "authors": [
+        "DenisSergeevitch"
+      ],
+      "license": {
+        "catalog": "MIT",
+        "found": "MIT",
+        "file": "LICENSE"
+      },
+      "source": "https://github.com/DenisSergeevitch/ex-ussr-kinship-research/blob/530dacfbef45170782c0bec17492c57fcba3451a/SKILL.md",
+      "decision": "import",
+      "raw": "https://raw.githubusercontent.com/DenisSergeevitch/ex-ussr-kinship-research/530dacfbef45170782c0bec17492c57fcba3451a/SKILL.md",
+      "key": "github:DenisSergeevitch/ex-ussr-kinship-research:SKILL.md",
+      "text": {
+        "characters": 35132,
+        "sha256": "76a553d94ee80de5df29eb39def7db004547b8cae9ad1f5e0fe0e5203906d927",
+        "changes": "The whole file, word for word."
+      },
+      "result": {
+        "outcome": "created",
+        "id": "EzzuAb3zGP",
+        "path": "/skills/ex-ussr-kinship-research-EzzuAb3zGP"
+      }
+    }
+  ]
+}
