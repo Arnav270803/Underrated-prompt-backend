@@ -45,9 +45,13 @@ export function ipHash(ip: string, secret: string, day: string): string {
 // Telegram's link-preview fetcher ("TelegramBot") is caught by "bot". "Telegram" alone would also catch people
 // reading the site in Telegram's in-app browser on Android, whose user agent ends in "Telegram-Android/…".
 const BOT = /bot|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit|embedly|quora link|whatsapp/i
+// Scripts, command-line tools and health checks, by what they call themselves unless told otherwise. Only at the start:
+// every browser, in-app ones included, starts with "Mozilla/" (Opera Mini with "Opera/").
+const TOOL =
+  /^(curl|wget|python|aiohttp|go-http-client|java|okhttp|apache-httpclient|axios|node|undici|got|libwww|ruby|php|dart|k6|postmanruntime|insomnia|httpie|elb-healthchecker|amazon-route53|pingdom|uptime)\b/i
 
 export function looksLikeBot(userAgent: string | undefined): boolean {
-  return !userAgent || BOT.test(userAgent)
+  return !userAgent || BOT.test(userAgent) || TOOL.test(userAgent)
 }
 
 /** The user-agent token of this project's own test tools (scripts/smoke.ts). */

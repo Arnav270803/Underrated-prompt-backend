@@ -6,6 +6,7 @@
  */
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { setCookie } from 'hono/cookie'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { Config } from '../config'
 import { ERROR_CODES } from '../contract/errors'
@@ -23,6 +24,7 @@ import {
   uploadRequest,
   visitorIdSchema,
 } from '../contract/schemas'
+import { VISITOR_COOKIE } from '../contract/visitor'
 import { AppError, fail } from '../core/errors'
 import { safeEqual } from '../core/hash'
 import { newRequestId } from '../core/ids'
@@ -157,12 +159,25 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
 
   if (surface !== 'api') {
     app.post('/api/presence', async (c) => {
-      const { seen, used, viewed, visitorId, leaving } = await readJson(c, heartbeatRequest)
-      const caller = visitorOf(c, visitorId)
+      const { seen, used, viewed, visitorId, leaving, temporary } = await readJson(c, heartbeatRequest)
+      const caller = { ...visitorOf(c, visitorId), temporary }
       const events = { seen, used: [...used, ...viewed] }
-      if (!leaving) return c.json(await s.engagement.heartbeat(caller, events))
-      await s.engagement.leave(caller, events)
-      return c.body(null, 204) // nobody reads the reply to a beacon
+      if (leaving) {
+        await s.engagement.leave(caller, events)
+        return c.body(null, 204) // nobody reads the reply to a beacon
+      }
+      const counters = await s.engagement.heartbeat(caller, events)
+      if (!temporary) {
+        // The app reads it, so it isn't HttpOnly: it is the same ID as in localStorage, and stands for nothing else.
+        setCookie(c, VISITOR_COOKIE.name, caller.visitorId, {
+          path: '/',
+          maxAge: VISITOR_COOKIE.maxAgeSeconds,
+          sameSite: 'Lax',
+          // (Always, behind CloudFront. Locally the site is on http, where browsers may refuse Secure cookies.)
+          secure: new URL(c.req.url).protocol === 'https:',
+        })
+      }
+      return c.json(counters)
     })
     app.put('/api/prompts/:id/like', visitor, async (c) =>
       c.json(await s.engagement.like(c.get('visitor'), promptIdParam(c))),

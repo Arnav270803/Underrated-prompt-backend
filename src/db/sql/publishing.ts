@@ -4,16 +4,17 @@ import { heartbeatInterval, PRESENCE, PUBLISHER, RANKING } from '../../core/limi
 import type { RankInput } from '../../core/ranking'
 import type { RelatedItem } from '../../core/related'
 import { utcDay } from '../../core/time'
-import type { Queryable } from '../types'
+import type { Db, Queryable } from '../types'
 
 /* ---------------------------------------------------------------- counting */
 
 /**
- * Adds up what is waiting, oldest first (tally rows, and batches of impressions and uses), into the counters, the
- * hourly and daily tables and the visitor total, and deletes it, all in one statement. Exactly the rows that were
- * deleted get counted, even while new ones keep arriving. The events are summed once, per prompt and hour; days and
- * totals come from those sums. The limits keep each run short after an outage; the next runs count the rest.
- * Returns how many events were counted.
+ * Adds up what is waiting, oldest first (tally rows, and batches of impressions and uses), into the counters and the
+ * hourly and daily tables, and deletes it, all in one statement. Exactly the rows that were deleted get counted, even
+ * while new ones keep arriving. The events are summed once, per prompt and hour; days and totals come from those sums.
+ * The limits keep each run short after an outage; the next runs count the rest. Returns how many events were counted.
+ *
+ * (It leaves `site_stats` alone: a new visitor's own transaction adds it to the total.)
  */
 export async function countTallies(
   q: Queryable,
@@ -29,7 +30,8 @@ export async function countTallies(
        DELETE FROM tally_batches WHERE id IN (SELECT id FROM tally_batches ORDER BY id LIMIT $3)
        RETURNING prompt_ids, kind, created_at
      ),
-     -- A 'view' is what the code before migration 0004 called a use; it may still write some while a deploy is on.
+     -- What older code may still write while a deploy is on: a 'view' (before migration 0004) was a use; a 'visitor'
+     -- (before 0006) has no prompt, and goes uncounted here: that browser is counted when it next checks in.
      events AS (
        SELECT prompt_id, CASE kind WHEN 'view' THEN 'used' ELSE kind END AS kind, delta::int AS delta, created_at
        FROM moved WHERE prompt_id IS NOT NULL
@@ -64,10 +66,6 @@ export async function countTallies(
          impressions = prompt_stats_daily.impressions + EXCLUDED.impressions,
          used = prompt_stats_daily.used + EXCLUDED.used
      ),
-     site AS (
-       UPDATE site_stats SET visitors = visitors + (SELECT count(*) FROM moved WHERE kind = 'visitor' AND delta > 0)
-       WHERE id = 1
-     ),
      totals AS (
        INSERT INTO prompt_stats (prompt_id, likes, copies, impressions, used, updated_at)
        SELECT prompt_id, sum(likes), sum(copies), sum(impressions), sum(used), $1 FROM by_hour GROUP BY 1
@@ -87,7 +85,10 @@ export async function countTallies(
   return rows[0] ?? { tallies: 0, prompts: 0 }
 }
 
-/** Live = browsers with a heartbeat inside (2 × interval + grace). Also re-paces heartbeats. */
+/**
+ * Live = browsers with a heartbeat inside (2 × interval + grace). Also re-paces heartbeats. `visitors` is the all-time
+ * total of unique visitors, for the same file: nothing here changes it.
+ */
 export async function refreshLive(
   q: Queryable,
   now: Date,
@@ -100,7 +101,7 @@ export async function refreshLive(
   const next = heartbeatInterval(live)
   const { rows } = await q.query<{ visitors: number; live: number; heartbeat_seconds: number }>(
     `UPDATE site_stats SET live = $1, heartbeat_seconds = $2, updated_at = $3 WHERE id = 1
-     RETURNING visitors, live, heartbeat_seconds`,
+     RETURNING unique_visitors AS visitors, live, heartbeat_seconds`,
     [live, next, now],
   )
   await q.query('DELETE FROM presence WHERE last_seen < $1', [
@@ -132,23 +133,23 @@ export async function reconcileLikes(q: Queryable): Promise<number> {
 }
 
 /**
- * Re-derives the Visitors total from the `visitors` table (the source of truth: one row per browser, `counted`
- * once it counts), minus visitor tallies still waiting to be added. Run it in the same repeatable-read
- * transaction as the counting, like `reconcileLikes`. Returns whether the total had drifted.
+ * Checks the Visitors total against the `visitors` table (the source of truth: one row per browser, with `counted_at`
+ * once it is in the total), and corrects it. They change in one transaction, so it only finds something after the
+ * table was edited by hand (a data reset). Returns whether the total had drifted.
+ *
+ * A transaction of its own: new visitors wait for the total's row before they commit, so while it is locked the rows
+ * and the total stay as they are, and nobody is missed or counted twice.
  */
-export async function reconcileVisitors(q: Queryable): Promise<boolean> {
-  const { rowCount } = await q.query(
-    `WITH truth AS (
-       SELECT GREATEST(
-                (SELECT count(*) FROM visitors WHERE counted)
-                - (SELECT COALESCE(sum(delta), 0) FROM tallies WHERE kind = 'visitor' AND delta > 0),
-                0) AS visitors
-     )
-     UPDATE site_stats SET visitors = truth.visitors
-     FROM truth
-     WHERE site_stats.id = 1 AND site_stats.visitors <> truth.visitors`,
-  )
-  return rowCount > 0
+export async function reconcileVisitors(db: Db): Promise<boolean> {
+  return db.tx(async (q) => {
+    await q.query('SELECT 1 FROM site_stats WHERE id = 1 FOR UPDATE')
+    const { rowCount } = await q.query(
+      `UPDATE site_stats SET unique_visitors = truth.n
+       FROM (SELECT count(*) AS n FROM visitors WHERE counted_at IS NOT NULL) AS truth
+       WHERE site_stats.id = 1 AND site_stats.unique_visitors <> truth.n`,
+    )
+    return rowCount > 0
+  })
 }
 
 export async function ensureStatsRow(q: Queryable, promptId: string, now: Date): Promise<void> {

@@ -40,6 +40,12 @@ async function clearTallies() {
   await t.db.query('DELETE FROM tally_batches')
 }
 
+/** The Visitors total. (test/visitors.test.ts has everything about it.) */
+async function visitors(): Promise<number> {
+  const { rows } = await t.db.query<{ n: number }>('SELECT unique_visitors AS n FROM site_stats')
+  return rows[0]!.n
+}
+
 /** Rows a browser has in the "already counted today" table, and everything waiting. */
 async function metricRows(visitorId: string) {
   const { rows } = await t.db.query<{ marks: number; batches: number }>(
@@ -63,6 +69,7 @@ async function engagementState(visitorId: string) {
     `SELECT json_build_object(
        'presence', (SELECT last_seen FROM presence WHERE visitor_id = $1),
        'visitor', (SELECT row_to_json(v) FROM visitors v WHERE id = $1),
+       'total', (SELECT unique_visitors FROM site_stats),
        'tallies', (SELECT count(*) FROM tallies),
        'batches', (SELECT count(*) FROM tally_batches),
        'rate', (SELECT COALESCE(sum(count), 0) FROM rate_counters),
@@ -82,23 +89,24 @@ describe('heartbeat', () => {
     const id = randomUUID()
     const first = await t.request('POST', '/api/presence', { visitor: id, body: { seen: [], used: [] } })
     expect(first.status).toBe(200)
-    expect(heartbeatResponse.parse(first.json)).toEqual({ visitors: 0, live: 1, next: 60 })
+    // Counted already (Live waits for the publisher).
+    expect(heartbeatResponse.parse(first.json)).toEqual({ visitors: 1, live: 1, next: 60 })
     expect(first.headers.get('cache-control')).toBe('no-store')
-    expect(await tallies('visitor')).toBe(1)
 
     t.advance(30 * SECOND)
-    await t.request('POST', '/api/presence', { visitor: id, body: {} })
-    expect(await tallies('visitor')).toBe(1)
+    const second = await t.request('POST', '/api/presence', { visitor: id, body: {} })
+    expect(second.json).toMatchObject({ visitors: 1 })
 
-    await countTallies(t.db, t.now())
+    // The publisher has nothing to add: nobody is waiting to be counted.
+    expect(await countTallies(t.db, t.now())).toEqual({ tallies: 0, prompts: 0 })
     const live = await refreshLive(t.db, t.now())
     expect(live).toMatchObject({ visitors: 1, live: 1, interval: 60 })
     const after = await t.request('POST', '/api/presence', { visitor: randomUUID(), body: {} })
-    expect(after.json).toMatchObject({ visitors: 1, live: 1 })
+    expect(after.json).toMatchObject({ visitors: 2, live: 1 })
   })
 
   it('ignores bots: they get the counters but leave no trace', async () => {
-    await clearTallies()
+    const before = await visitors()
     const id = randomUUID()
     const res = await t.request('POST', '/api/presence', {
       visitor: id,
@@ -106,19 +114,20 @@ describe('heartbeat', () => {
       headers: { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' },
     })
     expect(res.status).toBe(200)
-    expect(await tallies('visitor')).toBe(0)
+    expect(heartbeatResponse.parse(res.json).visitors).toBe(before)
+    expect(await visitors()).toBe(before)
     const { rowCount } = await t.db.query('SELECT 1 FROM visitors WHERE id = $1', [id])
     expect(rowCount).toBe(0)
   })
 
   it('counts a browser once, however often it comes back', async () => {
-    await clearTallies()
+    const before = await visitors()
     const id = randomUUID()
     for (const gap of [0, 30 * SECOND, HOUR, 7 * DAY]) {
       t.advance(gap)
       expect((await t.request('POST', '/api/presence', { visitor: id, body: {} })).status).toBe(200)
     }
-    expect(await tallies('visitor')).toBe(1)
+    expect(await visitors()).toBe(before + 1)
     const { rows } = await t.db.query<{ n: number }>('SELECT count(*)::int AS n FROM visitors WHERE id = $1', [id])
     expect(rows[0]!.n).toBe(1)
   })
@@ -140,6 +149,7 @@ describe('heartbeat', () => {
   it("registers the project's smoke test but never counts it: no visitor, not live, no impressions, uses or copies", async () => {
     const published = await t.publish()
     await clearTallies()
+    const before = await visitors()
     const id = randomUUID()
     const headers = { 'user-agent': SMOKE_UA }
     const did = { seen: [published], used: [published] }
@@ -148,7 +158,7 @@ describe('heartbeat', () => {
     expect(heartbeatResponse.parse(beat.json).next).toBeGreaterThan(0)
     const beacon = { ...did, visitorId: id, leaving: true }
     expect((await t.request('POST', '/api/presence', { body: beacon, headers })).status).toBe(204)
-    expect(await tallies('visitor')).toBe(0)
+    expect(await visitors()).toBe(before)
     const { rows } = await t.db.query<{ counted: boolean }>('SELECT counted FROM visitors WHERE id = $1', [id])
     expect(rows).toEqual([{ counted: false }])
     expect(await lastSeen(id)).toBeNull()
@@ -165,13 +175,13 @@ describe('heartbeat', () => {
   })
 
   it('stops counting new browsers from one IP after 60 an hour (they can still browse)', async () => {
-    await clearTallies()
+    const before = await visitors()
     const ip = '198.51.100.60'
     for (let i = 0; i < 61; i++) {
       const res = await t.request('POST', '/api/presence', { visitor: randomUUID(), ip, body: {} })
       expect(res.status).toBe(200)
     }
-    expect(await tallies('visitor')).toBe(60)
+    expect(await visitors()).toBe(before + 60)
   })
 
   it('requires a valid visitor ID', async () => {

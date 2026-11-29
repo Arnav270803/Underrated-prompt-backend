@@ -20,9 +20,11 @@ export interface Identity {
   isAdmin: boolean
 }
 
-/** An anonymous browser: its random ID from localStorage, plus the request's IP and user agent. */
+/** An anonymous browser: the random ID it keeps, plus the request's IP and user agent. */
 export interface Visitor {
   visitorId: string
   ip: string
   userAgent?: string
+  /** It can't keep an ID (localStorage and cookies are both blocked): this one ends with the page. */
+  temporary?: boolean
 }

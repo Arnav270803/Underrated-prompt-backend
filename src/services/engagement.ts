@@ -1,6 +1,6 @@
 /**
- * Anonymous actions: heartbeats (Visitors/Live counters, impressions and uses), likes, copies, reports.
- * Each one is a few small inserts; the publisher adds the tallies up once a minute.
+ * Anonymous actions: heartbeats (Visitors/Live counters, impressions and uses), likes, copies, reports. Each one is a
+ * few small inserts. The publisher adds the tallies up once a minute; a new visitor is in the total at once.
  */
 import type { CopyResponse, HeartbeatResponse, LikeResponse, ReportRequest } from '../contract/schemas'
 import { fail } from '../core/errors'
@@ -9,21 +9,24 @@ import { RATE_LIMITS } from '../core/limits'
 import { addMs, endOfUtcDay, HOUR, MINUTE, utcDay, utcHour, utcMinute } from '../core/time'
 import {
   addTally,
+  addToVisitors,
   deleteLike,
+  deletePresence,
   findVisitor,
   getSiteStats,
   insertLike,
+  insertVisitor,
+  isPresent,
+  markInTotal,
   markLikeCounted,
-  markVisitorCounted,
   recordCopy,
   recordEvents,
-  registerVisitor,
   touchPresence,
   type VisitorEvents,
 } from '../db/sql/engagement'
 import { insertReport } from '../db/sql/moderation'
 import { getPromptStatus } from '../db/sql/prompts'
-import { bumpCounter } from '../db/sql/rate'
+import { bumpCounter, readCounters } from '../db/sql/rate'
 import type { Queryable } from '../db/types'
 import type { Deps, Visitor } from './types'
 
@@ -34,10 +37,12 @@ export function createEngagementService({ db, config, clock }: Deps) {
     if ((await bumpCounter(q, key, expiresAt)) > max) throw fail.rateLimited(message)
   }
 
+  /** The browser, if it has checked in. One that keeps no ID is never registered: it is known while it is live. */
   async function knownVisitor(q: Queryable, visitorId: string): Promise<{ counted: boolean }> {
     const known = await findVisitor(q, visitorId)
-    if (!known) throw fail.unknownVisitor()
-    return known
+    if (known) return known
+    if (await isPresent(q, visitorId)) return { counted: false }
+    throw fail.unknownVisitor()
   }
 
   async function publishedPrompt(q: Queryable, promptId: string) {
@@ -53,9 +58,27 @@ export function createEngagementService({ db, config, clock }: Deps) {
     recordEvents(q, utcDay(now), visitorId, events, now, RATE_LIMITS.countedPerVisitor.day)
 
   /**
-   * Registers the browser (counted as a visitor unless its IP already brought in too many new browsers), marks it
-   * live if it is, and counts what it saw and used since it last checked in. Bots leave no trace. A browser is
-   * counted once, ever: the `visitors` primary key is its ID.
+   * Whether one more visitor may be counted from this IP address: each brings in so many an hour and a day, which bounds
+   * what made-up IDs can do. If there is room, takes it. If there isn't, the browser can try again later.
+   */
+  async function takeRoomForVisitor(q: Queryable, address: string, now: Date): Promise<boolean> {
+    const ip = scramble(address, now)
+    const [hour, day] = [`nv:h:${ip}:${utcHour(now)}`, `nv:d:${ip}:${utcDay(now)}`]
+    const [thisHour, today] = await readCounters(q, [hour, day])
+    if (thisHour! >= RATE_LIMITS.newVisitorsPerIp.hour || today! >= RATE_LIMITS.newVisitorsPerIp.day) return false
+    await bumpCounter(q, hour, addMs(now, 2 * HOUR))
+    await bumpCounter(q, day, endOfUtcDay(now))
+    return true
+  }
+
+  /**
+   * Registers the browser, marks it live if it is, and counts what it saw and used since it last checked in. Bots leave
+   * no trace.
+   *
+   * A browser is counted once, ever: its ID is the `visitors` primary key, and the total goes up in the transaction that
+   * says in its row that it is counted. That is the first one, unless its address had brought in too many (then when
+   * there is room), or it was counted before the total started again (then when it first comes back). Everything after
+   * that only looks its row up.
    *
    * Writes, for a browser already counted: its presence row, at most once per `heartbeatMinSeconds`, and for a batch
    * with something new in it one row of what it was counted for today and one waiting row per kind. Nothing else.
@@ -66,7 +89,14 @@ export function createEngagementService({ db, config, clock }: Deps) {
     const now = clock()
     if (isTestClient(visitor.userAgent)) {
       // The smoke test: known to the server, so it can try likes and copies; never a visitor, never live.
-      await registerVisitor(db, visitor.visitorId, now)
+      await insertVisitor(db, visitor.visitorId, { counted: false, now })
+      return
+    }
+    if (visitor.temporary) {
+      // Every load of its pages looks like somebody new, so it is no visitor, and what it sees and uses (once a day per
+      // browser) can't be counted. It is live until the page with this ID goes away.
+      if (options.live) await touchPresence(db, visitor.visitorId, now, RATE_LIMITS.heartbeatMinSeconds)
+      else await deletePresence(db, visitor.visitorId)
       return
     }
     const any = events.seen.length + events.used.length > 0
@@ -75,20 +105,15 @@ export function createEngagementService({ db, config, clock }: Deps) {
       // events still count, so they aren't lost.
       const fresh = options.live && (await touchPresence(q, visitor.visitorId, now, RATE_LIMITS.heartbeatMinSeconds))
       if (!fresh && !any) return
-      const { isNew, counted: alreadyCounted } = await registerVisitor(q, visitor.visitorId, now)
-      let counted = alreadyCounted
-      if (isNew) {
-        const ip = scramble(visitor.ip, now)
-        const perHour = await bumpCounter(q, `nv:h:${ip}:${utcHour(now)}`, addMs(now, 2 * HOUR))
-        const perDay = await bumpCounter(q, `nv:d:${ip}:${utcDay(now)}`, endOfUtcDay(now))
-        if (perHour <= RATE_LIMITS.newVisitorsPerIp.hour && perDay <= RATE_LIMITS.newVisitorsPerIp.day) {
-          await markVisitorCounted(q, visitor.visitorId)
-          await addTally(q, null, 'visitor', 1, now)
-          counted = true
-        }
-      }
+      const known = await findVisitor(q, visitor.visitorId)
+      const counted = known?.counted || (await takeRoomForVisitor(q, visitor.ip, now))
       // Only from counted browsers, so made-up visitor IDs can't inflate the numbers.
       if (counted && any) await count(q, visitor.visitorId, events, now)
+      if (known?.in_total) return
+      const joins = known
+        ? counted && (await markInTotal(q, visitor.visitorId, now))
+        : (await insertVisitor(q, visitor.visitorId, { counted, now })) && counted
+      if (joins) await addToVisitors(q)
     })
   }
 
@@ -99,9 +124,12 @@ export function createEngagementService({ db, config, clock }: Deps) {
       return siteCounters()
     },
 
-    /** A page that was hidden or is closing: what it still had to report. It says nothing about being live. */
+    /**
+     * A page that was hidden or is closing: what it still had to report. It says nothing about being live, unless the
+     * browser keeps no ID: then that page was all there was of it.
+     */
     async leave(visitor: Visitor, events: VisitorEvents): Promise<void> {
-      if (events.seen.length + events.used.length) await checkIn(visitor, events, { live: false })
+      if (visitor.temporary || events.seen.length + events.used.length) await checkIn(visitor, events, { live: false })
     },
 
     async like(visitor: Visitor, promptId: string): Promise<LikeResponse> {

@@ -50,6 +50,7 @@ export const promptStatsFileSchema = z.object({
   prompts: z.record(promptIdSchema, z.tuple([int, int, int, int])),
 })
 
+/** `visitors`: unique visitors (browsers, each counted once, ever). `live`: browsers on the site right now. */
 export const siteStatsFileSchema = z.object({ ...envelope, visitors: int, live: int })
 
 export const creatorFileSchema = z.object({

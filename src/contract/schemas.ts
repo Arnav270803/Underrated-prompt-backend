@@ -51,6 +51,11 @@ export const heartbeatRequest = z
     visitorId: visitorIdSchema.optional(),
     /** Sent by a page that is hidden or closing: its events count, but the browser isn't marked live. */
     leaving: z.boolean().default(false),
+    /**
+     * This browser keeps nothing between pages (localStorage and cookies are both blocked), so its ID is new on every
+     * load. It can be live, but it is never counted: it would be a new visitor each time.
+     */
+    temporary: z.boolean().default(false),
   })
   .refine((v) => v.seen.length + v.used.length + v.viewed.length <= L.eventsPerBatch, {
     message: `At most ${L.eventsPerBatch} at a time`,
@@ -212,7 +217,9 @@ export const profileSchema = z.object({
 /* ---------------------------------------------------------------- responses */
 
 export const heartbeatResponse = z.object({
+  /** Unique visitors: browsers counted, each once, ever. This one included, if it counts. */
   visitors: int,
+  /** Browsers on the site right now. */
   live: int,
   /** Seconds until the next heartbeat. Grows as the live audience grows. */
   next: int,

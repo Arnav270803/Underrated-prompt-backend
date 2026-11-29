@@ -4,7 +4,8 @@
  *   every run     add up the tallies → the two stats files; apply content changes from the outbox
  *   every 5 min   rankings: feeds and trending (also straight after any content change)
  *   hourly        creators' totals and badges, a 24th of the "More like this" lists, the sitemap, clean-up
- *   daily         like counters re-checked against the likes table, yesterday's "already counted" marks cleared, the digest
+ *   daily         like counters and the Visitors total re-checked against their tables, yesterday's "already counted"
+ *                 marks cleared, the digest
  *   weekly        every prompt page rebuilt (in batches across runs), then files that shouldn't exist deleted
  *
  * Outbox events are deleted only after their files are written, so a run that fails halfway is redone by the
@@ -72,9 +73,11 @@ export type PublisherTask = 'ranking' | 'hourly' | 'daily' | 'rebuild'
 export interface PublisherResult {
   ran: boolean
   ms: number
-  /** Events (likes, copies, impressions, uses, new visitors) added up in this run. */
+  /** Events (likes, copies, impressions, uses) added up in this run. */
   tallies: number
+  /** Unique visitors: the all-time total. */
   visitors: number
+  /** Browsers on the site right now. */
   live: number
   /** Content changes applied (approvals, removals, profile edits). */
   events: number
@@ -198,22 +201,24 @@ class Run {
     const hourly = await this.isDue('hourly')
     const ranking = await this.isDue('ranking')
 
-    // 1. Counting. Once a day the like counters and the Visitors total are also re-derived from the likes and
-    //    visitors tables, in the same snapshot as the counting, so a like or a new browser arriving meanwhile
-    //    is neither lost nor counted twice.
+    // 1. Counting. Once a day the like counters are also re-derived from the likes table, in the same snapshot as the
+    //    counting, so a like arriving meanwhile is neither lost nor counted twice; and the Visitors total is checked
+    //    against the visitors table.
     const counted = await this.step('count', () =>
       daily
         ? db.tx(
             async (q) => {
               const result = await countTallies(q, now)
               await reconcileLikes(q)
-              if (await reconcileVisitors(q)) this.deps.log.warn('The Visitors total had drifted; re-derived it')
               return result
             },
             { isolation: 'repeatable read' },
           )
         : countTallies(db, now),
     )
+    if (daily && (await this.step('count', () => reconcileVisitors(db)))) {
+      this.deps.log.warn('The Visitors total had drifted; re-derived it')
+    }
     const site = await this.step('live', () => refreshLive(db, now))
     this.writer = new FileWriter(db, this.storage, await this.step('load', () => loadPublishedFiles(db)), now)
 

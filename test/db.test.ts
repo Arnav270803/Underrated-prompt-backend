@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { migrate } from '../src/db/migrate'
-import { countTallies } from '../src/db/sql/publishing'
+import { findVisitor, getSiteStats, insertVisitor, markInTotal } from '../src/db/sql/engagement'
+import { countTallies, reconcileVisitors } from '../src/db/sql/publishing'
 import type { Db } from '../src/db/types'
 import { createTestDb } from './helpers/db'
 
@@ -157,7 +158,7 @@ describe('migrations', () => {
       )
     try {
       await insert('before')
-      expect((await migrate(old)).applied).toEqual(['0005_avatars.sql'])
+      expect((await migrate(old)).applied[0]).toBe('0005_avatars.sql')
       // What the previous code goes on doing while a deploy is on.
       await insert('meanwhile')
       await old.query(`UPDATE users SET bio = 'Edited' WHERE handle = 'before'`)
@@ -172,6 +173,68 @@ describe('migrations', () => {
         await expect(old.query('UPDATE users SET avatar = $1', [name]), name).rejects.toThrow(/check constraint/)
       }
       await old.query(`UPDATE users SET avatar = 'k7Qp2xRm4T.webp', avatar_live = 'Zz00000000.jpg'`)
+    } finally {
+      await old.close()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('0006 starts the Visitors total again, keeps the old one as it was, and the code before it still works', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'up-migrations-'))
+    const all = new URL('../migrations/', import.meta.url)
+    for (const file of (await readdir(all)).filter((name) => /^000[12345]_/.test(name))) {
+      await copyFile(new URL(file, all), join(dir, file))
+    }
+    const old = await createTestDb({ dir })
+    const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`
+    try {
+      // A site from before: three browsers that were counted, one that wasn't, and a total that had run away.
+      await old.query(
+        `INSERT INTO visitors (id, first_seen, counted) VALUES
+           ($1, '2026-11-20T10:00:00Z', true), ($2, '2026-11-21T10:00:00Z', true),
+           ($3, '2026-11-22T10:00:00Z', true), ($4, '2026-11-23T10:00:00Z', false)`,
+        [id(1), id(2), id(3), id(4)],
+      )
+      await old.query('UPDATE site_stats SET visitors = 12, live = 3')
+
+      expect((await migrate(old)).applied[0]).toBe('0006_unique_visitors.sql')
+      const site = async () => (await old.query('SELECT visitors, unique_visitors, live FROM site_stats')).rows[0]
+      expect(await site()).toEqual({ visitors: 12, unique_visitors: 0, live: 3 })
+      expect((await getSiteStats(old)).visitors).toBe(0)
+      const { rows } = await old.query<{ n: number; counted: number; in_total: number }>(
+        `SELECT count(*)::int AS n, count(*) FILTER (WHERE counted)::int AS counted,
+                count(counted_at)::int AS in_total FROM visitors`,
+      )
+      expect(rows[0]).toEqual({ n: 4, counted: 3, in_total: 0 })
+      // Right from the start: nothing to correct.
+      expect(await reconcileVisitors(old)).toBe(false)
+
+      // While a deploy is on, the previous code goes on registering browsers, its own way, and counting them.
+      await old.query('INSERT INTO visitors (id, first_seen, counted) VALUES ($1, now(), false)', [id(5)])
+      await old.query('UPDATE visitors SET counted = true WHERE id = $1', [id(5)])
+      await old.query(`INSERT INTO tallies (prompt_id, kind, delta, created_at) VALUES (NULL, 'visitor', 1, now())`)
+      await old.query(
+        `UPDATE site_stats SET visitors = (SELECT count(*) FROM visitors WHERE counted) WHERE id = 1 AND visitors <> 5`,
+      )
+      // A visitor tally the new code finds waiting goes, and adds to neither total: that browser comes back.
+      expect((await countTallies(old, new Date())).tallies).toBe(1)
+      expect((await old.query('SELECT 1 FROM tallies')).rowCount).toBe(0)
+      expect(await site()).toEqual({ visitors: 4, unique_visitors: 0, live: 3 })
+      expect(await findVisitor(old, id(5))).toEqual({ counted: true, in_total: false })
+      expect(await markInTotal(old, id(5), new Date())).toBe(true)
+      expect(await markInTotal(old, id(5), new Date())).toBe(false)
+
+      // Only a browser that counts can be in the total.
+      await expect(old.query('UPDATE visitors SET counted_at = now() WHERE id = $1', [id(4)])).rejects.toThrow(
+        /check constraint/,
+      )
+      expect(await markInTotal(old, id(4), new Date())).toBe(true)
+      expect(await findVisitor(old, id(4))).toEqual({ counted: true, in_total: true })
+      // One row per ID, whatever happens.
+      await expect(old.query('INSERT INTO visitors (id, first_seen) VALUES ($1, now())', [id(1)])).rejects.toThrow(
+        /unique constraint/,
+      )
+      expect(await insertVisitor(old, id(1), { counted: true, now: new Date() })).toBe(false)
     } finally {
       await old.close()
       await rm(dir, { recursive: true, force: true })

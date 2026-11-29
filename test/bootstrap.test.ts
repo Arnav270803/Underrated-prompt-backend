@@ -7,6 +7,8 @@ import { readFile } from 'node:fs/promises'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { grantAppAccess, migrate } from '../src/db/migrate'
 import { createPgliteDb } from '../src/db/pglite'
+import { addToVisitors, getSiteStats } from '../src/db/sql/engagement'
+import { reconcileVisitors } from '../src/db/sql/publishing'
 import type { Db } from '../src/db/types'
 import { usingRealPostgres } from './helpers/db'
 
@@ -56,6 +58,13 @@ it.skipIf(usingRealPostgres)(
     await db.query(`INSERT INTO tallies (prompt_id, kind, delta, created_at) VALUES (NULL, 'visitor', 1, now())`)
     const { rows } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM tallies')
     expect(rows[0]!.n).toBe(1)
+    // A new visitor: the columns migration 0006 added to tables the app role already had.
+    await db.query(
+      'INSERT INTO visitors (id, first_seen, counted, counted_at) VALUES (gen_random_uuid(), now(), true, now())',
+    )
+    await addToVisitors(db)
+    expect((await getSiteStats(db)).visitors).toBe(1)
+    expect(await reconcileVisitors(db)).toBe(false)
     await expect(db.exec('CREATE TABLE sneaky (id int)')).rejects.toThrow(/permission denied/)
     await db.exec('RESET ROLE')
 

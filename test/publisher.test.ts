@@ -236,8 +236,8 @@ describe('publisher', () => {
     await t.request('POST', '/api/presence', { visitor, body: { seen, used: [ids.neon, ids.moody] } })
     t.advance(MINUTE)
     const result = await publish()
-    // A visitor, a like, a copy and its use, three impressions and one more use (neon's was the copy).
-    expect(result.tallies).toBe(8)
+    // A like, a copy and its use, three impressions and one more use (neon's was the copy).
+    expect(result.tallies).toBe(7)
     expect(result.files.written).toBe(2) // just the two stats files
     const stats = (await read<z.infer<typeof promptStatsFileSchema>>(FILE_PATHS.promptStats))!
     // [likes, copies, used, impressions]
@@ -506,12 +506,16 @@ describe('publisher', () => {
     expect(kept.rowCount).toBeGreaterThan(0)
   })
 
-  it('once a day, re-derives the Visitors total from the visitors table', async () => {
+  it('publishes the Visitors total, and once a day checks it against the visitors table', async () => {
     const counted = async () =>
-      (await t.db.query<{ n: number }>('SELECT count(*)::int AS n FROM visitors WHERE counted')).rows[0]!.n
-    await t.db.query('UPDATE site_stats SET visitors = 999 WHERE id = 1')
-    // A new browser whose tally the same run adds up: counted once, not twice.
+      (await t.db.query<{ n: number }>('SELECT count(*)::int AS n FROM visitors WHERE counted_at IS NOT NULL')).rows[0]!
+        .n
+    // The total from before migration 0006 is never shown, nor checked against anything.
+    await t.db.query('UPDATE site_stats SET visitors = 777, unique_visitors = 999 WHERE id = 1')
     await t.visitor('192.0.2.201')
+    // Wrong (and published as it is) until the daily check corrects it.
+    t.advance(MINUTE)
+    expect((await publish()).visitors).toBe(1000)
     t.advance(DAY)
     const result = await publish()
     expect(result.tasks).toContain('daily')
@@ -522,6 +526,8 @@ describe('publisher', () => {
     await t.visitor('192.0.2.202')
     t.advance(MINUTE)
     expect((await publish()).visitors).toBe(await counted())
+    const { rows } = await t.db.query<{ visitors: number }>('SELECT visitors FROM site_stats')
+    expect(rows[0]!.visitors).toBe(777)
   })
 
   it('splits long lists into pages of 20 (as many as needed: feeds.test.ts goes past 5)', async () => {

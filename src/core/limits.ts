@@ -4,7 +4,10 @@
  */
 
 export const RATE_LIMITS = {
-  /** New browsers counted as visitors per IP address. Over the limit they can still browse and like. */
+  /**
+   * New browsers counted as visitors per IP address. Over the limit they can still browse and like, and they are counted
+   * when they check in again and there is room (schools, offices and mobile networks share addresses).
+   */
   newVisitorsPerIp: { hour: 60, day: 300 },
   /** Likes and unlikes per browser. */
   likesPerVisitor: { minute: 30, day: 300 },

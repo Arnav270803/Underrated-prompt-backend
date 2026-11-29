@@ -58,6 +58,46 @@ describe('client IP', () => {
     expect(looksLikeBot('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140 Safari/537.36')).toBe(false)
   })
 
+  it('spots scripts, command-line tools and health checks, and no browser', () => {
+    for (const agent of [
+      'curl/8.15.0',
+      'Wget/1.21.4',
+      'python-requests/2.32.4',
+      'Python/3.12 aiohttp/3.9.5',
+      'Python-urllib/3.13',
+      'node',
+      'axios/1.13.2',
+      'Go-http-client/2.0',
+      'okhttp/4.12.0',
+      'Apache-HttpClient/4.5.14 (Java/21.0.4)',
+      'Java/21.0.4',
+      'PostmanRuntime/7.49.1',
+      'HTTPie/3.2.4',
+      'k6/1.4.0 (https://k6.io/)',
+      'ELB-HealthChecker/2.0',
+      'Amazon-Route53-Health-Check-Service (ref 6f1d; report http://amzn.to/1vsZADi)',
+      'Mozilla/5.0+(compatible; UptimeRobot/2.0; http://www.uptimerobot.com/)',
+    ]) {
+      expect(looksLikeBot(agent), agent).toBe(true)
+    }
+    for (const agent of [
+      // Phones, tablets, desktops.
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1',
+      'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15',
+      'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0',
+      'Mozilla/5.0 (Linux; Android 15; SAMSUNG SM-S938B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/29.0 Chrome/136.0.0.0 Mobile Safari/537.36',
+      'Opera/9.80 (Android; Opera Mini/36.2.2254/191.268; U; en) Presto/2.12.423 Version/12.16',
+      // In-app browsers.
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 405.0.0.33.72 (iPhone17,1; iOS 18_6; en_US; en; scale=3.00; 1206x2622; 800000000)',
+      'Mozilla/5.0 (Linux; Android 14; SM-A546E Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/142.0.0.0 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/535.0.0.45.71;]',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 LinkedInApp/9.31.5238',
+    ]) {
+      expect(looksLikeBot(agent), agent).toBe(false)
+    }
+  })
+
   it("counts people in Telegram's in-app browser, not Telegram's link-preview bot", () => {
     expect(
       looksLikeBot(

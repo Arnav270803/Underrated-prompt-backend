@@ -16,11 +16,12 @@
  *
  * Its browser says it's the smoke test (TEST_CLIENT_TOKEN in its user agent): the server registers it, so the like
  * and copy routes can be tried, but never counts it as a visitor, as live, or in a prompt's impressions, uses and
- * copies.
+ * copies. (Locally it also checks that a browser that doesn't say so is counted, once.)
  */
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { AVATAR_LIMITS } from '../src/contract/limits'
+import { VISITOR_COOKIE } from '../src/contract/visitor'
 import { TEST_CLIENT_TOKEN } from '../src/core/ip'
 import { webpBytes } from '../test/helpers/images'
 
@@ -33,6 +34,8 @@ const base = (flag('base') ?? 'http://localhost:8787').replace(/\/+$/, '')
 const local = /^http:\/\/(localhost|127\.0\.0\.1)/.test(base)
 const visitor = randomUUID()
 const UA = `Mozilla/5.0 (${TEST_CLIENT_TOKEN}; smoke test) AppleWebKit/537.36 Chrome/142.0 Safari/537.36`
+/** What an ordinary browser says. Only used locally. */
+const ORDINARY_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/142.0 Safari/537.36'
 
 let failures = 0
 const started = Date.now()
@@ -46,10 +49,10 @@ function check(ok: boolean, label: string, detail?: unknown) {
 async function call(
   method: string,
   path: string,
-  options: { body?: unknown; token?: string; anonymous?: boolean } = {},
+  options: { body?: unknown; token?: string; anonymous?: boolean; ordinary?: string } = {},
 ) {
-  const headers: Record<string, string> = { 'user-agent': UA }
-  if (!options.anonymous) headers['x-visitor-id'] = visitor
+  const headers: Record<string, string> = { 'user-agent': options.ordinary ? ORDINARY_UA : UA }
+  if (!options.anonymous) headers['x-visitor-id'] = options.ordinary ?? visitor
   if (options.body !== undefined) headers['content-type'] = 'application/json'
   if (options.token) headers.authorization = `Bearer ${options.token}`
   const res = await fetch(`${base}${path}`, {
@@ -65,7 +68,7 @@ async function call(
   } catch {
     json = text
   }
-  return { status: res.status, json }
+  return { status: res.status, json, cookies: res.headers.getSetCookie() }
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: public files are checked loosely here
@@ -174,6 +177,15 @@ const countersBefore = local ? await countersNow() : undefined
 const did = first ? { seen: [first.id], used: [first.id] } : {}
 const beat = await call('POST', '/api/presence', { body: did })
 check(beat.status === 200 && typeof beat.json?.next === 'number', 'heartbeat with an impression and a use', beat)
+// Its reply backs up the browser's ID in a cookie (on a deployed site: through API Gateway and CloudFront).
+check(
+  beat.cookies.some((c) => c.startsWith(`${VISITOR_COOKIE.name}=${visitor};`) && (local || /; secure/i.test(c))),
+  "the heartbeat's reply sets the visitor cookie",
+  beat.cookies,
+)
+// A browser that keeps no ID has no use for one.
+const passing = await call('POST', '/api/presence', { body: { temporary: true } })
+check(passing.status === 200 && !passing.cookies.length, 'a browser that keeps no ID gets no cookie', passing)
 // What a closing page sends (a beacon): no header, the browser's ID in the body, no reply.
 const beacon = await call('POST', '/api/presence', {
   anonymous: true,
@@ -194,6 +206,22 @@ if (local) {
     JSON.stringify(countersAfter) === JSON.stringify(countersBefore),
     "the smoke test's impression and use are not counted",
     { countersBefore, countersAfter },
+  )
+  // An ordinary browser is: at once, and once, however often it checks in.
+  const ordinary = randomUUID()
+  const replies = [visitorsAfter]
+  for (let visit = 0; visit < 3; visit++) {
+    replies.push((await call('POST', '/api/presence', { body: {}, ordinary })).json?.visitors)
+  }
+  for (let load = 0; load < 3; load++) {
+    const body = { temporary: true }
+    replies.push((await call('POST', '/api/presence', { body, ordinary: randomUUID() })).json?.visitors)
+  }
+  const counted = (visitorsAfter ?? 0) + 1
+  check(
+    replies.slice(1).every((n) => n === counted) && (await visitorsNow()) === counted,
+    'a browser is counted once, and one that keeps no ID never',
+    replies,
   )
 }
 if (first) {

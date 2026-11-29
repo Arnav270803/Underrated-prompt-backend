@@ -14,6 +14,16 @@ export async function bumpCounter(q: Queryable, key: string, expiresAt: Date, by
   return rows[0]?.count ?? by
 }
 
+/** What rate-limit counters stand at, without adding to them (0: not there). In the order of the keys. */
+export async function readCounters(q: Queryable, keys: string[]): Promise<number[]> {
+  const { rows } = await q.query<{ key: string; count: number }>(
+    'SELECT key, count FROM rate_counters WHERE key = ANY($1::text[])',
+    [keys],
+  )
+  const counts = new Map(rows.map((row) => [row.key, row.count]))
+  return keys.map((key) => counts.get(key) ?? 0)
+}
+
 export async function deleteExpiredCounters(q: Queryable, now: Date): Promise<number> {
   const { rowCount } = await q.query('DELETE FROM rate_counters WHERE expires_at < $1', [now])
   return rowCount

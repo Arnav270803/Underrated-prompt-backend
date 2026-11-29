@@ -6,6 +6,9 @@
  *
  * Mix: 70% heartbeats (each reporting a screenful of impressions, and every third one a use), 15% likes, 5% unlikes,
  * 10% copies, spread over many browsers. Target from the plan: 95% of requests under 50 ms at 200 requests a second.
+ *
+ * Its browsers look like anyone's, to take the same path: against a deployed site they count as visitors, at most 60 an
+ * hour (the limit on new browsers per address), and their likes and copies count too. Run it before the launch reset.
  */
 import { randomUUID } from 'node:crypto'
 
