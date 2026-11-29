@@ -24,7 +24,7 @@ That starts everything on <http://localhost:8787> with an embedded PostgreSQL (P
 | `npm run dev` | the local backend (above) |
 | `npm run check` | typecheck, lint and every test |
 | `npm test` | tests on PGlite; with `TEST_DATABASE_URL` set, on real PostgreSQL |
-| `npm run smoke` | end-to-end over HTTP: files, heartbeat, like, sign-in, upload, submit, approve, publish, remove |
+| `npm run smoke` | end-to-end over HTTP: files, heartbeat, like, sign-in, photo, upload, submit, approve, publish, remove |
 | `npm run loadtest` | anonymous traffic at a fixed rate, with latency percentiles |
 | `npm run rehearse` | 10,000 prompts and a large tally backlog, then timed publisher runs |
 | `npm run build:lambdas` | one bundle per Lambda in `dist/lambda/` |
@@ -37,7 +37,7 @@ That starts everything on <http://localhost:8787> with an embedded PostgreSQL (P
 src/contract   schemas and types shared with the frontend
 src/core       rules with no I/O: ranking, related prompts, limits, IDs, WebP checks
 src/db         database adapters, migration runner, queries
-src/services   engagement, profiles, uploads, prompts, moderation
+src/services   engagement, profiles, avatars, uploads, prompts, moderation
 src/http       routes and middleware (Hono)
 src/publisher  the publisher
 src/storage    S3, or a local folder in development

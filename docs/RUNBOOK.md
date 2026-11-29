@@ -10,6 +10,7 @@ How to deploy and run the backend in AWS. Everything here happens in `us-east-1`
 - [Pausing to save money](#pausing-to-save-money)
 - [Launch](#launch)
 - [Making someone an admin](#making-someone-an-admin)
+- [Creators' photos](#creators-photos)
 - [Alarms and what to do](#alarms-and-what-to-do)
 - [Kill switch](#kill-switch)
 - [Running SQL by hand](#running-sql-by-hand)
@@ -71,7 +72,7 @@ Then:
 - **Budget tag (next day):** `npm run deploy -- cost-tag`, so the budget and kill switch start counting this project's costs (see [Kill switch](#kill-switch)).
 - **Frontend:** `npm run deploy -- frontend` (from this folder, with the frontend repo at `../frontend`). It writes the frontend's `.env.production.local` from the stack outputs, builds it and uploads it.
 - **Admin:** `npm run deploy -- admin --email <your gmail>`, then the backend deploy again (see [Making someone an admin](#making-someone-an-admin)). It works before your first sign-in.
-- **Smoke test:** `npm run smoke -- --base <SiteUrl> --api-url https://<ApiId>.execute-api.us-east-1.amazonaws.com`. It also checks that the raw API address refuses direct calls and that visitor IPs come from CloudFront (see [Visitor IP](#visitor-ip)). Its browser says it's the smoke test (`underrated-smoke` in its user agent), so it never adds to the Visitors or Live counters, or to a prompt's impressions, uses and copies. For the signed-in steps, copy your ID token from the browser (DevTools → Application → Local storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
+- **Smoke test:** `npm run smoke -- --base <SiteUrl> --api-url https://<ApiId>.execute-api.us-east-1.amazonaws.com`. It also checks that the raw API address refuses direct calls and that visitor IPs come from CloudFront (see [Visitor IP](#visitor-ip)). Its browser says it's the smoke test (`underrated-smoke` in its user agent), so it never adds to the Visitors or Live counters, or to a prompt's impressions, uses and copies. With tokens it also sends a picture through the photo upload form, but on a deployed site it never puts it to use, so nobody's photo changes. For the signed-in steps, copy your ID token from the browser (DevTools → Application → Local storage → the `oidc.user:…` entry → `id_token`) into `SMOKE_TOKEN` and `SMOKE_ADMIN_TOKEN`.
 
 The firewall stays **off** until launch: on pay-as-you-go it costs about $7/month, and CloudFront's free allowance (1 TB and 10 million requests a month) covers testing.
 
@@ -147,6 +148,24 @@ Check what's live without signing in:
 aws lambda get-function-configuration --profile underrated --region us-east-1 --function-name <ApiFunction name> \
   --query Environment.Variables.ADMIN_EMAILS
 ```
+
+---
+
+## Creators' photos
+
+Photos go up without a review (docs/ARCHITECTURE.md §4.8). Look them over under **Admin → Photos** (newest first); **Remove photo** there, or on the creator's page, takes one down everywhere within a minute or two. The creator can choose another one; ban them to stop that. Each removal is in `admin_log` (`remove-avatar`).
+
+By hand, if the site's admin pages aren't available (CloudShell, see [Running SQL by hand](#running-sql-by-hand)):
+
+```sql
+SELECT handle, avatar, avatar_live, avatar_at FROM users WHERE avatar IS NOT NULL ORDER BY avatar_at DESC LIMIT 20;
+-- take one down: the publisher does the rest on its next run
+WITH gone AS (UPDATE users SET avatar = NULL WHERE handle = '<handle>' RETURNING id, handle)
+INSERT INTO outbox (kind, ref, payload)
+SELECT 'author', id::text, jsonb_build_object('oldHandle', handle, 'cards', true, 'takedown', true) FROM gone;
+```
+
+`avatar` is the photo a creator chose, `avatar_live` the one on the site. They differ for up to a minute after a change, and for creators with nothing live.
 
 ---
 

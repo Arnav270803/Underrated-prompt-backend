@@ -51,6 +51,7 @@ Three constraints drive every decision in this document:
 | Publishing an approval | files written when the outbox is read | a prompt becomes **live** (`prompts.live_at`) only after its images are copied; lists never show a half-published prompt | correct under concurrency |
 | Who is an admin | the Cognito `admin` group | an **admin list** of emails (SSM → the `api` Lambda's `ADMIN_EMAILS`): a verified email on the list, any letter case; the group only mirrors it | the owner is the only reviewer, enforced by the server; works before their first sign-in |
 | Rejecting | with a reason | the reason is optional | quick reviews |
+| Profiles | a header with three totals; avatars generated from the handle | a **creator pass** (totals, what they make, badges) and a photo of one's own, or a generated mark in the logo's geometry ([§4.8](#48-the-creator-pass-and-photos)) | the owner's brief (2026-11-29) |
 
 ---
 
@@ -240,7 +241,7 @@ stateDiagram-v2
   removed --> [*]
 ```
 
-1. `POST /api/prompts` validates the input with Zod, checks the user's limits, rejects exact duplicates (a unique index on a hash of the normalized text) and stores the prompt as `pending` (also the column's default, migration 0003). A pending or rejected prompt is on no public file: not in a feed, a category, search, the sitemap, a creator page or a link preview, and its images stay in the private bucket. Only its author (in their profile's submissions) and the admin see it.
+1. `POST /api/prompts` validates the input with Zod, checks the user's limits, rejects exact duplicates (a unique index on a hash of the normalized text) and stores the prompt as `pending` (also the column's default, migration 0003). A pending or rejected prompt is on no public file: not in a feed, a category, search, the sitemap, a creator page or a link preview, and its images stay in the private bucket. Only its author (on their own profile) and the admin see it.
 2. You review at `/admin` (the **Admin** link, shown only to admins), a lazy-loaded screen with keyboard shortcuts (approve / reject with an optional reason / next). The server checks the admin list on every admin route (verified email on the list, any letter case; signed out 401, anyone else 403); hiding the page in the UI is not the protection. RUNBOOK.md, "Making someone an admin", sets the list.
 3. Approving sets `published` and adds an outbox row. Within a minute the publisher writes the prompt's data file, its link-preview page and the updated feeds.
 4. Published prompts can't be edited, which blocks "get approved, then edit it into spam". Waiting and rejected prompts can be edited; an edit sends them back to the queue.
@@ -321,6 +322,38 @@ They replaced **views** on 2026-11-29. A view was "its page was opened", which i
 
 **Skills** aren't in the data model yet (the Skills page says "coming next"). Everything here goes by item ID, whatever the item is: published as rows of `prompts` (another type, or a kind column), skills are counted, published and ranked with no change, and a skill's card only needs `useImpression(id)`, `recordUsed(id)` and `CardStats`.
 
+### 4.8 The creator pass and photos
+
+A creator's page (`/u/<handle>`) and your own (`/profile`) show a **pass**: photo or mark, name, handle, bio, "Creator since", a bar of what they make, up to three badges, and their totals, impressions and people used first. It turns over; the back says how each badge is earned.
+
+**What it says** is worked out by pure functions in the contract (`src/contract/creator.ts`), from the creator's approved prompts alone:
+
+| | Rule |
+|---|---|
+| Totals | prompts, likes, copies, impressions and uses, added up over every live prompt of theirs |
+| Makes | each category's share of their prompts, in whole percent that make 100 |
+| Hidden gem | a prompt seen by 20 to 1,000 people (seen by = impressions, or uses if more), with likes and copies of at least a fifth of that |
+| Crowd favorite | their prompts were used 100 times or more |
+| Fill-in maker | 3 or more prompts with {{blanks}}, and at least half of all |
+| All-rounder | prompts in 3 or more categories, none over 75% |
+| Specialist | 5 or more prompts in one category, and at least 80% of all (so never an All-rounder too) |
+| Show-and-tell | 3 or more prompts, every one with a result image or a sample output |
+
+A pass shows the first three earned, in this order. The **publisher** computes all of it into the creator's file (`data/u/<handle>.json`); no request ever does. The file is rewritten with any change to the creator or a prompt of theirs, and once an hour if their counters moved (one query finds whose did; cards and counters are read 100 creators at a time). The counters file beside it is a minute old at most, so the page shows each total from the file or as the sum of its cards, whichever is higher: the pass is never behind the cards. On `/profile` the same functions run in the browser, over the list of your own prompts that page reads anyway. That list also has what is waiting, turned down or taken down, with the reason; the public page and file never do.
+
+**A photo**, step by step:
+
+1. The browser opens the file, lets you cut a square out of it, and draws that as 256 × 256 WebP (JPEG where the browser can't make WebP), lowering the quality until it is under 50 KB. Drawing it anew leaves behind whatever else the file carried, such as a GPS location.
+2. `POST /api/me/avatar` returns a signed S3 form (POST policy) that fixes the object's name, its type and its size (1 to 60,000 bytes) for 15 minutes: `uploads/<user ID>/avatar/incoming.webp` in the private bucket. The name is built from the signed-in user's own ID, so nobody can name anyone else's file, and an abandoned upload is simply replaced by the next one.
+3. `PUT /api/me/avatar` reads that file and checks the bytes: a still WebP or JPEG of the announced kind, whole (nothing cut off or added behind it), at most 60,000 bytes, exactly 256 × 256. It stores those bytes under a new random name that no form can write to (so a form that is still valid can't swap the picture afterwards), sets `users.avatar`, deletes the upload and the picture before, and queues an `author` event. You see the new photo at once, through a short-lived private link until it's out.
+4. The publisher copies it to `img/avatars/<folder>/<name>` on the public bucket, deletes whatever else is in that folder, sets `users.avatar_live`, and rewrites the creator's page and every card and page of theirs. Public files only ever show `avatar_live`, so nothing links to a picture that isn't there yet. The folder is a one-way hash: no internal ID goes public.
+
+There is one photo per creator. `DELETE /api/me/avatar` goes back to the mark. A photo is on the site only while something of theirs is: it comes with their first live prompt and leaves with the last. Limits per creator: 6 forms and 6 changes an hour, 15 of each a day; banned creators can't upload.
+
+**Moderation.** Photos go live without a review, within a minute or two. The admin sees them all, newest first, under Admin → Photos (`GET /api/admin/avatars`) and takes one down there or on the creator's page (`POST /api/admin/users/:handle/remove-avatar`, in `admin_log`); the CDN is told to forget the folder at once. The creator can choose another photo, unless banned. Photos that are replaced or removed by their creator are deleted but not invalidated: they have new names, the CDN keeps a picture for an hour at most, and invalidations cost money past 1,000 a month, which a script could use.
+
+**Without a photo**, everyone sees the **mark** made from the handle (frontend `src/lib/avatar-mark.ts`): four pieces cut like the logo's "uP", turned around a centre, in warm colours on a dark tile. It is drawn in the browser, from the handle alone. Pieces with arms may only be turned so that the result can't be a hooked cross; a test covers every combination.
+
 ---
 
 ## 5. The publisher
@@ -329,9 +362,9 @@ The publisher is the Lambda that turns database state into static files (`src/pu
 
 | When | What it does |
 |---|---|
-| every run | add up what is waiting (at most 250,000 tallies and 20,000 batches of impressions and uses) into the counters and the hourly/daily tables; refresh Live and the heartbeat pace; apply outbox events (approvals: copy images out, then mark the prompt live; removals: delete its files and images and ask the CDN to forget them; profile edits); write `data/stats/site.json` and `data/stats/prompts.json` if they changed |
+| every run | add up what is waiting (at most 250,000 tallies and 20,000 batches of impressions and uses) into the counters and the hourly/daily tables; refresh Live and the heartbeat pace; apply outbox events (approvals: copy images out, then mark the prompt live; removals: delete its files and images and ask the CDN to forget them; profile edits: the creator's page and cards, and their photo copied out or taken down); write `data/stats/site.json` and `data/stats/prompts.json` if they changed |
 | every 5 minutes, and right after any content change | every feed (6 sorts × 11 type filters, every page) and the 4 Trending windows |
-| hourly | "More like this" for a 24th of all prompts (so all of them daily), the sitemap, clean-up (expired rate counters, old hourly stats, upload slots never used) |
+| hourly | creators whose counters moved (their totals and badges), "More like this" for a 24th of all prompts (so all of them daily), the sitemap, clean-up (expired rate counters, old hourly stats, upload slots never used) |
 | daily | re-derive like counters from the `likes` table and the Visitors total from the `visitors` table, clear yesterday's "already counted" marks (`counted_today`, `seen_today`), the "prompts waiting" note |
 | weekly | rewrite every prompt page in batches of 200 per run, then delete any public file that no longer matches the database |
 
@@ -352,11 +385,12 @@ Rules it follows:
 | `data/p/<id>.json` | the full prompt and its "More like this" cards |
 | `data/stats/prompts.json` | `[likes, copies, used, impressions]` for every live prompt (`used` took the place of views) |
 | `data/stats/site.json` | `{ visitors, live }` |
-| `data/u/<handle>.json` | a creator's profile and cards |
+| `data/u/<handle>.json` | a creator's profile, totals, what they make, badges, and cards |
 | `data/search/index.json` | every card, for search and Saved |
 | `og/<id>.html` | link-preview page: title, description, image (all user text escaped) |
 | `sitemap.xml` | every prompt and creator page |
 | `img/<promptId>/<imageId>.webp` and `-t.webp` | approved images, full and card size, cached for a year |
+| `img/avatars/<folder>/<name>.webp` | creators' photos, 256 × 256, cached an hour by the CDN (a day by browsers) |
 
 Cards carry no counters; the site merges them in from `data/stats/prompts.json`. Every JSON file starts with `{ "v": 1, "generatedAt": "…" }`. Schemas for all of them are in `src/contract/files.ts`, and the tests check every generated file against them. **There is no public read API at all**, so there's nothing for a scraper to hammer and no anonymous reads on the database.
 
@@ -387,6 +421,7 @@ Everything lives under `/api` and takes and returns JSON validated with Zod (`sr
 | `POST /api/prompts/:id/copy` | anyone | count a copy |
 | `POST /api/reports` | anyone | report a prompt |
 | `GET /api/me` · `POST /api/me` · `PATCH /api/me` | creator | my profile (or none yet) and admin flag; create; edit (a new handle at most every 14 days) |
+| `POST /api/me/avatar` · `PUT /api/me/avatar` · `DELETE /api/me/avatar` | creator | my photo: a 15-minute signed upload form; check what was uploaded and use it; remove it ([§4.8](#48-the-creator-pass-and-photos)) |
 | `GET /api/handles/:handle` | creator | is this handle free? |
 | `POST /api/uploads` | creator | a 15-minute signed upload form for one image, both sizes |
 | `POST /api/prompts` · `PATCH /api/prompts/:id` · `DELETE /api/prompts/:id` | creator / author | submit; edit while waiting or rejected; withdraw or delete |
@@ -394,6 +429,7 @@ Everything lives under `/api` and takes and returns JSON validated with Zod (`sr
 | `GET /api/admin/queue` | admin | waiting prompts, oldest first, each with similar published prompts |
 | `POST /api/admin/prompts/:id/approve` · `/reject` · `/remove` | admin | moderation |
 | `GET /api/admin/reports` · `POST /api/admin/reports/:id/resolve` | admin | reports |
+| `GET /api/admin/avatars` · `POST /api/admin/users/:handle/remove-avatar` | admin | creators' photos, newest first; take one down |
 | `POST /api/admin/users/:handle/ban` · `/unban` | admin | block or unblock a creator |
 | `GET /api/health` | anyone | is the API up |
 
@@ -443,7 +479,7 @@ The full schema is `migrations/0001_init.sql`. In short:
 
 | Group | Tables |
 |---|---|
-| Content | `users` (Cognito ID, private email, handle, profile, ban), `prompts` (status, text, type, tools, tags, duplicate hash, `live_at`), `prompt_images` (up to 3 per prompt), `uploads` (signed upload slots) |
+| Content | `users` (Cognito ID, private email, handle, profile, photo, ban), `prompts` (status, text, type, tools, tags, duplicate hash, `live_at`), `prompt_images` (up to 3 per prompt), `uploads` (signed upload slots) |
 | Engagement | `likes` (one per prompt and browser), `tallies` and `tally_batches` (waiting to be counted), `counted_today` (impressions and uses) and `seen_today` (copies), both UNLOGGED and emptied daily, `prompt_stats`, `prompt_stats_hourly` (2 days), `prompt_stats_daily` |
 | Visitors | `visitors`, `presence` (UNLOGGED), `site_stats` (one row), `rate_counters` (UNLOGGED, keys carry their time window) |
 | Moderation | `reports`, `admin_log` |
@@ -476,7 +512,7 @@ Numbered SQL files in `migrations/`, applied in order by a small runner (`src/db
 - About 165 KB of gzipped JS on the landing route (measured on the first build; React 19 alone is ~68 KB). Libraries ship as separate long-cached files, and `admin`, `share`, `search` and the animation features load only when needed.
 - Largest Contentful Paint under 2 s on a mid-range phone over 4G.
 - One font file at most (or the system font stack), and an SVG favicon.
-- Example images are WebP made in the browser in two sizes (card and full); grids load the card size. Avatars are generated from the handle, which avoids hotlinking Google profile photos.
+- Example images are WebP made in the browser in two sizes (card and full); grids load the card size. A creator's photo is one 256 × 256 file made in the browser, or a mark generated from the handle; Google profile photos are never used ([§4.8](#48-the-creator-pass-and-photos)).
 
 **In the browser only: the prompt finder, Your taste and Show stats** (2026-11-29). None sends anything or needs sign-in: no endpoint, no table, no new file.
 
@@ -571,6 +607,7 @@ Check the default managed rules before launch. Submit a test prompt containing S
 | Like manipulation with fake accounts | Google-only sign-in, per-IP WAF limits, per-user limits. Later: discount likes from brand-new accounts and flag sudden bursts. |
 | Scripts inflate the Visitors counter with made-up IDs | Bot filters, WAF limits and a cap on new IDs per IP (§4.6). It's a vanity number, so approximate is acceptable. |
 | An approved prompt gets edited into spam | Published prompts can't be edited in v1. |
+| Someone uploads an offensive photo, or something that isn't a photo | Signed-in creators only, rate-limited, one per creator; the server checks the bytes (a whole, still 256 × 256 WebP or JPEG, 60 KB at most) and stores exactly those; served as an image with `nosniff`. The admin sees every photo newest first and takes one down in two clicks, CDN included (§4.8). |
 | XSS through prompt text, profiles or link previews | Plain-text rendering, React's escaping, CSP. |
 | Personal data ends up in public files | Allowlist serializer; email lives only in the private `users` table. |
 | Comment spam (when comments arrive) | Rate limits, 1,000-character cap, non-clickable links, report, delete and ban. |
@@ -612,7 +649,7 @@ us-east-1 prices, checked 2026-11-11, with the account on the Paid plan. Charges
 | Service | Idle | 30k visitors in a month | Notes |
 |---|---|---|---|
 | CloudFront (flat-rate Free plan) | $0 | $0 (~0.5M requests including heartbeats, ~10 GB) | allowance 1M requests + 100 GB/month; a first spike up to 3× is tolerated |
-| S3 | $0 | ~$0.30–1.20 | publisher uploads + cache-miss reads; storage offset by the plan's 5 GB credit. The counters file is rewritten at most once a minute (~$0.20 a month if it changes every minute), and each list whose order changed every 5 minutes. Impressions change orders more often than views did: if this grows, raise `PUBLISHER.rankingEveryMinutes` |
+| S3 | $0 | ~$0.30–1.20 | publisher uploads + cache-miss reads; storage offset by the plan's 5 GB credit. The counters file is rewritten at most once a minute (~$0.20 a month if it changes every minute), and each list whose order changed every 5 minutes. Impressions change orders more often than views did: if this grows, raise `PUBLISHER.rankingEveryMinutes`. Creators' files: once an hour each at most, while their counters move (100 busy creators: ~$0.36 a month). Photos: about 10–60 KB each, kept twice (1,000 of them: under $0.01 a month) |
 | Lambda | $0 | $0 (~175k invocations: API, ~75k heartbeats, the per-minute publisher) | always free: 1M requests + 400k GB-seconds a month |
 | API Gateway HTTP API | $0 | ~$0.15 | $1 per million requests |
 | Cognito (Lite) | $0 | $0 | 10k MAU free |
@@ -642,7 +679,7 @@ Underrated-prompt-backend/
 │   ├── contract/     # schemas and types shared with the frontend (requests, replies, public files)
 │   ├── core/         # rules with no I/O: ranking, related prompts, limits, IDs, WebP checks
 │   ├── db/           # PGlite and node-postgres adapters, migration runner, one query module per area
-│   ├── services/     # the actions: engagement, profiles, uploads, prompts, moderation
+│   ├── services/     # the actions: engagement, profiles, avatars, uploads, prompts, moderation
 │   ├── http/         # routes and middleware (Hono), sign-in checks
 │   ├── publisher/    # the publisher run, file writer, link-preview and sitemap pages
 │   ├── storage/      # S3, or a local folder in development
@@ -669,7 +706,7 @@ The backend was built in the phases of [BACKEND_PLAN.md](../BACKEND_PLAN.md) §4
 
 ## 15. Later (deliberately not in v1)
 
-- Comments, Skills, prompt of the day, "still works?" votes.
+- Comments, Skills, prompt of the day, "still works?" votes, reports about creators (a report names a prompt).
 - Emails to creators (approved, rejected), self-service account deletion and data export.
 - **Server-side search** with PostgreSQL full-text search, and splitting the search and stats files, once the catalog passes about 3,000 prompts (at 10,000 the search index is about 7 MB before compression).
 - Collections, notifications, generated per-prompt preview images.
