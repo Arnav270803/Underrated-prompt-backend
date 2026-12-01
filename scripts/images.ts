@@ -36,7 +36,7 @@ import {
   runImagesCommand,
 } from '../src/services/image-commands'
 import { createStorage } from '../src/storage'
-import { awsJson, invokeLambda, profile, stackNames, stackOutputs, verifyAccount } from './aws-cli'
+import { apiFunctionOf, invokeLambda, profile, stackNames, stackOutputs, verifyAccount } from './aws-cli'
 import {
   type FileInput,
   fromFolder,
@@ -113,16 +113,6 @@ function localServer(url: string): Target {
     },
     close: async () => undefined,
   }
-}
-
-/** The api Lambda, among what the app stack made. */
-function apiFunctionOf(stack: string): string | undefined {
-  const resources: Array<{ LogicalResourceId: string; PhysicalResourceId: string; ResourceType: string }> =
-    awsJson(['cloudformation', 'list-stack-resources', '--stack-name', stack]).StackResourceSummaries ?? []
-  return resources.find(
-    ({ ResourceType, LogicalResourceId }) =>
-      ResourceType === 'AWS::Lambda::Function' && /^ApiFunction[0-9A-F]{8}$/.test(LogicalResourceId),
-  )?.PhysicalResourceId
 }
 
 function aws(stage: string): Target {

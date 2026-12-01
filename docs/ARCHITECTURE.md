@@ -459,6 +459,8 @@ After it, the API deletes its private files (both sizes of every image). Should 
 
 What was never on the site (waiting, turned down) has nothing to take off it: no file is written and nothing is invalidated.
 
+**From the command line,** what the site's own account posted: `npm run delete` ([runbook](RUNBOOK.md#deleting-a-prompt-or-a-skill)). Nobody can sign in as that account, so it is the only way to delete something in its name. As with the images, the `api` Lambda is invoked directly, with IAM: `{ "action": "delete", "command" }` (`src/services/delete-command.ts`), and an event that came through the site is never taken for one. It is the same service, called as that account, which is no admin: what anybody else posted is refused. Without the title, as it is now, it only says what the ID belongs to.
+
 ---
 
 ## 5. The publisher

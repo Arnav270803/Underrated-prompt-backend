@@ -31,6 +31,7 @@ That starts everything on <http://localhost:8787> with an embedded PostgreSQL (P
 | `npm run sync:contract` | copies `src/contract` into the frontend |
 | `npm run import:admin-choice` | posts the Admin choice prompts and skills, with credit, from their pinned sources: see [docs/RUNBOOK.md](docs/RUNBOOK.md#importing-admin-choice-content) (`-- --dry-run` first) |
 | `npm run images` | adds, replaces, reorders and removes example images of published prompts and skills, one by one or many at once: see [docs/RUNBOOK.md](docs/RUNBOOK.md#example-images) (`-- list` first) |
+| `npm run delete` | deletes for good what the site's own account posted (imports), once its title is typed: see [docs/RUNBOOK.md](docs/RUNBOOK.md#deleting-a-prompt-or-a-skill) |
 | `npm run deploy` | deploys to AWS: see [docs/RUNBOOK.md](docs/RUNBOOK.md) |
 
 ## Layout

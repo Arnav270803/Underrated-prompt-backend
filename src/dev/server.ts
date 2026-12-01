@@ -8,6 +8,7 @@
  *   publisher      every 15 seconds, or POST /dev/publish      (every minute in AWS)
  *   import         POST /dev/import                            (stands in for the migrate Lambda's "import")
  *   images         POST /dev/images                            (stands in for the api Lambda's "images")
+ *   delete         POST /dev/delete                            (stands in for the api Lambda's "delete")
  *
  * Data lives in .data/ (a PGlite database and the files). The demo prompts load on first start.
  * `npm run dev -- --reset` deletes .data and starts fresh.
@@ -26,6 +27,7 @@ import { parse } from '../http/validate'
 import { createLogger } from '../log'
 import { type PublisherResult, type PublisherTask, runPublisher } from '../publisher/run'
 import { createServices } from '../services'
+import { runDeleteCommand } from '../services/delete-command'
 import { runImagesCommand } from '../services/image-commands'
 import { importItems, importRequest } from '../services/imports'
 import { LocalStorage } from '../storage/local'
@@ -101,6 +103,9 @@ app.post('/dev/import', async (c) => {
 
 /** Where `npm run images -- --server` sends its commands. Never exists in AWS. */
 app.post('/dev/images', async (c) => c.json(await runImagesCommand(deps, await c.req.json().catch(() => ({})))))
+
+/** Where `npm run delete -- --server` sends its commands. Never exists in AWS. */
+app.post('/dev/delete', async (c) => c.json(await runDeleteCommand(deps, await c.req.json().catch(() => ({})))))
 
 // What CloudFront serves in AWS. No caching locally, so changes show at once.
 const files = serveStatic({ root: storage.publicDir, onFound: (_path, c) => c.header('Cache-Control', 'no-cache') })

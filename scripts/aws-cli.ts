@@ -114,6 +114,16 @@ export function stackOutputs(name: string): Record<string, string> {
   )
 }
 
+/** The api Lambda, among what the app stack made. */
+export function apiFunctionOf(stack: string): string | undefined {
+  const resources: Array<{ LogicalResourceId: string; PhysicalResourceId: string; ResourceType: string }> =
+    awsJson(['cloudformation', 'list-stack-resources', '--stack-name', stack]).StackResourceSummaries ?? []
+  return resources.find(
+    ({ ResourceType, LogicalResourceId }) =>
+      ResourceType === 'AWS::Lambda::Function' && /^ApiFunction[0-9A-F]{8}$/.test(LogicalResourceId),
+  )?.PhysicalResourceId
+}
+
 /** Invokes a Lambda with a payload passed through a file (nothing on the command line), returns its reply. */
 export function invokeLambda(functionName: string, payload: object): { ok: boolean; body: string } {
   mkdirSync('.deploy', { recursive: true })

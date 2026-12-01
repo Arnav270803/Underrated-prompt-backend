@@ -264,6 +264,16 @@ INSERT INTO outbox (kind, ref) SELECT 'skill', skill_id FROM gone;    -- for a p
 
 What an import posted and you deleted doesn't come back with the next import. To let it come back: `DELETE FROM deleted_items WHERE import_key = '<key>';` (the keys are in `scripts/admin-choice-import-manifest.json`); it then gets a new ID.
 
+**From the command line,** what the site's own account posted (imports, above all; nobody can sign in as it). It says what the ID belongs to, and deletes it once its title has been typed. What anybody else posted is refused.
+
+```sh
+npm run delete -- --kind skill --id <id> --aws                            # production; asks for the title
+npm run delete -- --kind prompt --id <id> --title "Its exact title" --aws
+npm run delete -- --kind prompt --id <id> --server http://localhost:8787  # a running `npm run dev`
+```
+
+It goes through the `api` Lambda, invoked with IAM (the AWS CLI profile `underrated`), and is in that Lambda's log.
+
 What was deleted, and by whom:
 
 ```sql
@@ -438,6 +448,7 @@ npm run check            # typecheck, lint, all tests (PGlite)
 npm run smoke            # end-to-end over HTTP against the dev server
 npm run import:admin-choice -- --server http://localhost:8787    # the Admin choice prompts and skills, into the dev server
 npm run images -- list --server http://localhost:8787            # example images, in the dev server
+npm run delete -- --kind prompt --id <id> --server http://localhost:8787   # what the import posted
 ```
 
 The frontend's dev server proxies to it; sign in with the dev sign-in (any email; tick "admin" to review). To try it the way AWS does it, start the backend with `ADMIN_EMAILS=you@example.com`: then only that email is an admin and the tick box does nothing.

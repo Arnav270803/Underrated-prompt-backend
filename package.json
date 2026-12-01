@@ -21,6 +21,7 @@
     "smoke": "tsx scripts/smoke.ts",
     "import:admin-choice": "tsx scripts/import-admin-choice.ts",
     "images": "tsx scripts/images.ts",
+    "delete": "tsx scripts/delete.ts",
     "loadtest": "tsx scripts/loadtest.ts",
     "rehearse": "tsx scripts/rehearse.ts",
     "synth": "npm run build:lambdas && cdk synth --quiet",
