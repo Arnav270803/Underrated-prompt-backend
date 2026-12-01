@@ -266,6 +266,25 @@ describe('importing', () => {
     expect(rows).toEqual([{ status: 'removed' }, { status: 'removed' }])
   })
 
+  it('what was deleted stays away', async () => {
+    const gone = prompt({ key: 'deleted', body: 'This one will be deleted again very soon.' })
+    const goneSkill = skill({ key: 'deleted-skill', name: 'deleted-skill' })
+    const [p, s] = await run(gone, goneSkill)
+    const token = await t.admin()
+    expect((await t.request('DELETE', `/api/prompts/${p!.id}`, { token })).status).toBe(200)
+    expect((await t.request('DELETE', `/api/skills/${s!.id}`, { token })).status).toBe(200)
+    const before = [await count('prompts'), await count('skills')]
+    expect(await run(gone, goneSkill)).toMatchObject([
+      { outcome: 'removed', id: p!.id },
+      { outcome: 'removed', id: s!.id },
+    ])
+    // Not even with a new text. (A prompt and a skill with the same key are two things.)
+    expect(await outcomes({ ...gone, body: 'A new text for what was deleted.' })).toEqual(['removed'])
+    expect([await count('prompts'), await count('skills')]).toEqual(before)
+    expect(await outcomes(skill({ key: 'deleted', name: 'same-key' }))).toEqual(['created'])
+    await t.db.query(`UPDATE skills SET status = 'removed' WHERE import_key = 'deleted'`)
+  })
+
   it('doesn’t post a text that is on the site already', async () => {
     const body = 'Somebody posted exactly this text here before the import ran.'
     const id = await t.publish({ body })

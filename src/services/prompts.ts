@@ -1,5 +1,5 @@
 /**
- * A creator's own prompts: submit, edit while waiting or rejected, withdraw or delete, and "my submissions".
+ * A creator's own prompts: submit, edit while waiting or rejected, and "my submissions". (Deleting: deletion.ts.)
  */
 
 import type { MySubmissionsResponse, PromptInput, Submission } from '../contract/schemas'
@@ -12,20 +12,18 @@ import { endOfUtcDay, utcDay } from '../core/time'
 import { imagesOf } from '../db/sql/images'
 import {
   countPendingByAuthor,
-  deletePrompt,
   findLiveByHash,
   getPrompt,
   insertPrompt,
   listPromptsByAuthor,
   type PromptContent,
-  removePublishedPrompt,
   updatePromptContent,
 } from '../db/sql/prompts'
-import { insertOutbox, statsOfPrompts } from '../db/sql/publishing'
+import { statsOfPrompts } from '../db/sql/publishing'
 import { bumpCounter } from '../db/sql/rate'
 import type { Queryable } from '../db/types'
 import { requireActiveCreator, requireProfile } from './accounts'
-import { deleteFiles, filesOf, withImages } from './images'
+import { withImages } from './images'
 import type { Deps, Identity } from './types'
 import { NO_STATS, toSubmission } from './views'
 
@@ -133,27 +131,6 @@ export function createPromptService(deps: Deps) {
         throw error
       }
       return view(id, user)
-    },
-
-    /** Waiting or rejected: deleted for good. Published: taken down (kept for the record) and unpublished. */
-    async remove(identity: Identity, id: string): Promise<{ ok: true }> {
-      const now = clock()
-      const user = await requireProfile(db, identity)
-      const existing = await getPrompt(db, id)
-      if (!existing || existing.author_id !== user.id || existing.status === 'removed') throw fail.notFound()
-
-      if (existing.status === 'published') {
-        await db.tx(async (q) => {
-          if (!(await removePublishedPrompt(q, id, 'author', 'Deleted by the author', now))) throw fail.notFound()
-          await insertOutbox(q, 'unpublish', id)
-        })
-        return { ok: true }
-      }
-
-      const images = await imagesOf(db, 'prompt', [id])
-      await deletePrompt(db, id)
-      await deleteFiles(deps, filesOf(images))
-      return { ok: true }
     },
 
     async listMine(identity: Identity): Promise<MySubmissionsResponse> {

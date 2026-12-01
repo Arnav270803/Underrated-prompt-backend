@@ -1,5 +1,6 @@
 import { createAvatarService } from './avatars'
 import { createCurationService } from './curation'
+import { createDeletionService } from './deletion'
 import { createEngagementService } from './engagement'
 import { createImageService } from './images'
 import { createModerationService } from './moderation'
@@ -22,6 +23,7 @@ export function createServices(deps: Deps) {
     skills: createSkillService(deps),
     moderation: createModerationService(deps),
     curation: createCurationService(deps),
+    deletion: createDeletionService(deps),
   }
 }
 

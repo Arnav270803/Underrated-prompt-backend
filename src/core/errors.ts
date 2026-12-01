@@ -31,6 +31,11 @@ export const fail = {
   profileRequired: () => new AppError(403, ERROR_CODES.profileRequired, 'Create your profile first.'),
 }
 
+/** PostgreSQL gave up one of two transactions that were waiting for each other; it can simply be tried again. */
+export function isDeadlock(error: unknown): boolean {
+  return Boolean(error) && typeof error === 'object' && (error as { code?: unknown }).code === '40P01'
+}
+
 /** PostgreSQL unique-violation, from either driver. */
 export function isUniqueViolation(error: unknown, constraint?: string): boolean {
   if (!error || typeof error !== 'object') return false

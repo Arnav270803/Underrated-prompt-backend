@@ -179,6 +179,16 @@ export interface OutboxEvent {
   payload: Record<string, unknown>
 }
 
+/** What comes with 'unpublish' and 'unskill'. Nothing, if it was taken down: then its row is still there to look at. */
+export interface RemovalEvent {
+  /** Deleted: whose it was... */
+  author?: string
+  /** ...its files in private storage... */
+  files?: string[]
+  /** ...and whether it was ever on the site (false: there is nothing to take off it). */
+  public?: boolean
+}
+
 export async function insertOutbox(
   q: Queryable,
   kind: OutboxEvent['kind'],
@@ -337,9 +347,11 @@ export async function getRelated(q: Queryable, ids: string[]): Promise<Map<strin
   return map
 }
 
+/** (Nothing, if the prompt was deleted since this run read it.) */
 export async function saveRelated(q: Queryable, promptId: string, relatedIds: string[], now: Date): Promise<void> {
   await q.query(
-    `INSERT INTO prompt_related (prompt_id, related_ids, updated_at) VALUES ($1, $2, $3)
+    `INSERT INTO prompt_related (prompt_id, related_ids, updated_at)
+     SELECT id, $2::text[], $3::timestamptz FROM prompts WHERE id = $1 FOR KEY SHARE
      ON CONFLICT (prompt_id) DO UPDATE SET related_ids = EXCLUDED.related_ids, updated_at = EXCLUDED.updated_at`,
     [promptId, relatedIds, now],
   )

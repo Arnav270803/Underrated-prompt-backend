@@ -65,7 +65,7 @@ export function createCurationService({ db, storage, clock }: Deps) {
       requireAdmin(identity)
       const now = clock()
       await db.tx(async (q) => {
-        if (!(await removePublishedSkill(q, id, 'admin', reason, now))) {
+        if (!(await removePublishedSkill(q, id, reason, now))) {
           throw (await getSkill(q, id))
             ? fail.conflict('Only published skills can be removed.')
             : fail.notFound('That skill was not found.')

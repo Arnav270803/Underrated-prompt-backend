@@ -153,17 +153,12 @@ export async function markSkillLive(q: Queryable, id: string, now: Date): Promis
   return rowCount > 0
 }
 
-export async function removePublishedSkill(
-  q: Queryable,
-  id: string,
-  by: 'author' | 'admin',
-  reason: string,
-  now: Date,
-): Promise<boolean> {
+/** Taken down by the admin: its row stays, with the reason. */
+export async function removePublishedSkill(q: Queryable, id: string, reason: string, now: Date): Promise<boolean> {
   const { rowCount } = await q.query(
-    `UPDATE skills SET status = 'removed', removed_by = $2, removed_reason = $3, removed_at = $4, updated_at = $4
+    `UPDATE skills SET status = 'removed', removed_by = 'admin', removed_reason = $2, removed_at = $3, updated_at = $3
      WHERE id = $1 AND status = 'published'`,
-    [id, by, reason, now],
+    [id, reason, now],
   )
   return rowCount > 0
 }
@@ -220,13 +215,7 @@ export async function updateSkillContent(q: Queryable, id: string, content: Skil
   return rowCount > 0
 }
 
-/** One that isn't published. */
-export async function deleteSkill(q: Queryable, id: string): Promise<boolean> {
-  const { rowCount } = await q.query(`DELETE FROM skills WHERE id = $1 AND status IN ('pending', 'rejected')`, [id])
-  return rowCount > 0
-}
-
-/** The creator's own list (skills they deleted themselves are hidden). */
+/** The creator's own list. (Deleting takes the row; until migration 0009 it only marked it as removed by its author.) */
 export async function listSkillsByAuthor(q: Queryable, authorId: string): Promise<SkillRow[]> {
   const { rows } = await q.query<SkillRow>(
     `SELECT * FROM skills

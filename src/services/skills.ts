@@ -1,6 +1,6 @@
 /**
- * A creator's own skills: submit, edit while waiting or rejected, withdraw or delete, and "my skills". The same rules as
- * for prompts (prompts.ts), and the same limits: what waits for review, and what is shared in a day, counts together.
+ * A creator's own skills: submit, edit while waiting or rejected, and "my skills" (deleting: deletion.ts). The same rules
+ * as for prompts (prompts.ts), and the same limits: what waits for review, and what is shared in a day, counts together.
  */
 import type { MySkillsResponse, SkillInput, SkillSubmission } from '../contract/schemas'
 import { slugify } from '../contract/text'
@@ -8,21 +8,18 @@ import { fail } from '../core/errors'
 import { newPromptId } from '../core/ids'
 import { imagesOf } from '../db/sql/images'
 import { idTaken } from '../db/sql/imports'
-import { insertOutbox } from '../db/sql/publishing'
 import {
-  deleteSkill,
   findLiveSkillByText,
   getSkill,
   insertSkill,
   listSkillsByAuthor,
-  removePublishedSkill,
   type SkillContent,
   statsOfSkills,
   updateSkillContent,
 } from '../db/sql/skills'
 import type { Queryable } from '../db/types'
 import { requireActiveCreator, requireProfile } from './accounts'
-import { deleteFiles, filesOf, withImages } from './images'
+import { withImages } from './images'
 import { checkWaiting, countSubmission } from './prompts'
 import type { Deps, Identity } from './types'
 import { NO_SKILL_STATS, toSkillSubmission } from './views'
@@ -105,28 +102,6 @@ export function createSkillService(deps: Deps) {
         await attach()
       })
       return view(id, user)
-    },
-
-    /** Waiting or rejected: deleted for good. Published: taken down (kept for the record) and unpublished. */
-    async remove(identity: Identity, id: string): Promise<{ ok: true }> {
-      const now = clock()
-      const user = await requireProfile(db, identity)
-      const existing = await getSkill(db, id)
-      if (!existing || existing.author_id !== user.id || existing.status === 'removed') throw fail.notFound()
-
-      if (existing.status === 'published') {
-        await db.tx(async (q) => {
-          if (!(await removePublishedSkill(q, id, 'author', 'Deleted by the author', now))) throw fail.notFound()
-          await insertOutbox(q, 'unskill', id)
-        })
-        return { ok: true }
-      }
-
-      const images = await imagesOf(db, 'skill', [id])
-      // (Approved this very moment: it's there to be taken down, not to disappear.)
-      if (!(await deleteSkill(db, id))) throw fail.conflict('It has just changed. Have another look.')
-      await deleteFiles(deps, filesOf(images))
-      return { ok: true }
     },
 
     async listMine(identity: Identity): Promise<MySkillsResponse> {

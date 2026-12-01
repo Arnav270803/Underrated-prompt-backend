@@ -126,12 +126,7 @@ export async function updatePromptContent(
   return rowCount > 0
 }
 
-export async function deletePrompt(q: Queryable, id: string): Promise<boolean> {
-  const { rowCount } = await q.query('DELETE FROM prompts WHERE id = $1', [id])
-  return rowCount > 0
-}
-
-/** The creator's own list (prompts they deleted themselves are hidden). */
+/** The creator's own list. (Deleting takes the row; until migration 0009 it only marked it as removed by its author.) */
 export async function listPromptsByAuthor(q: Queryable, authorId: string): Promise<PromptRow[]> {
   const { rows } = await q.query<PromptRow>(
     `SELECT * FROM prompts
@@ -185,20 +180,14 @@ export async function rejectPrompt(q: Queryable, id: string, reason: string | nu
   return rowCount > 0
 }
 
-export async function removePublishedPrompt(
-  q: Queryable,
-  id: string,
-  by: 'author' | 'admin',
-  reason: string,
-  now: Date,
-): Promise<{ author_id: string } | null> {
-  const { rows } = await q.query<{ author_id: string }>(
-    `UPDATE prompts SET status = 'removed', removed_by = $2, removed_reason = $3, removed_at = $4, updated_at = $4
-     WHERE id = $1 AND status = 'published'
-     RETURNING author_id`,
-    [id, by, reason, now],
+/** Taken down by the admin: its row stays, with the reason. */
+export async function removePublishedPrompt(q: Queryable, id: string, reason: string, now: Date): Promise<boolean> {
+  const { rowCount } = await q.query(
+    `UPDATE prompts SET status = 'removed', removed_by = 'admin', removed_reason = $2, removed_at = $3, updated_at = $3
+     WHERE id = $1 AND status = 'published'`,
+    [id, reason, now],
   )
-  return rows[0] ?? null
+  return rowCount > 0
 }
 
 export async function pendingQueue(q: Queryable, limit: number): Promise<PromptRow[]> {

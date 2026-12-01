@@ -356,7 +356,7 @@ describe('migrations', () => {
       await insertSkill('Skill00001')
       await insertImage('Image00001')
       const before = await everything()
-      expect((await migrate(old)).applied).toEqual(['0008_item_images.sql'])
+      expect((await migrate(old)).applied[0]).toBe('0008_item_images.sql')
       // Every row is as it was, with the new columns empty.
       const after = await everything()
       expect(after).toEqual({
@@ -391,6 +391,58 @@ describe('migrations', () => {
       await expect(old.query(`UPDATE skill_images SET skill_id = 'Nothing001'`)).rejects.toThrow(/foreign key/)
       await old.query(`DELETE FROM skills WHERE id = 'Skill00001'`)
       expect((await old.query('SELECT 1 FROM skill_images')).rowCount).toBe(0)
+    } finally {
+      await old.close()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('0009 deletes nothing, and the code before it still works', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'up-migrations-'))
+    const all = new URL('../migrations/', import.meta.url)
+    for (const file of (await readdir(all)).filter((name) => /^000[1-8]_/.test(name))) {
+      await copyFile(new URL(file, all), join(dir, file))
+    }
+    const old = await createTestDb({ dir })
+    const everything = async () => {
+      const tables = ['users', 'prompts', 'skills', 'prompt_images', 'likes', 'prompt_stats', 'outbox', 'site_stats']
+      return Promise.all(tables.map(async (table) => (await old.query(`SELECT * FROM ${table}`)).rows))
+    }
+    try {
+      await old.query(
+        `INSERT INTO users (cognito_sub, email, handle, display_name) VALUES ('s', 's@example.com', 'old', 'Old')`,
+      )
+      const insert = (id: string) =>
+        old.query(
+          `INSERT INTO prompts (id, author_id, status, title, slug, type, what_it_does, body, content_hash)
+           VALUES ($1, (SELECT id FROM users), 'published', 'Title', 'title', 'image', 'x', 'y', $1)`,
+          [id],
+        )
+      await insert('Prompt0001')
+      await insert('Prompt0002')
+      await old.query(`INSERT INTO prompt_stats (prompt_id, likes) VALUES ('Prompt0001', 3)`)
+      const before = await everything()
+      expect((await migrate(old)).applied[0]).toBe('0009_deleted_items.sql')
+      expect(await everything()).toEqual(before)
+      expect((await old.query('SELECT 1 FROM deleted_items')).rowCount).toBe(0)
+
+      // What the previous code goes on doing while a deploy is on: an author's deletion marked the row.
+      await old.query(`UPDATE prompts SET status = 'removed', removed_by = 'author' WHERE id = 'Prompt0001'`)
+      await old.query(`INSERT INTO outbox (kind, ref) VALUES ('unpublish', 'Prompt0001')`)
+
+      // One line for each, of the two kinds, by the two who may. The same import key may be deleted more than once.
+      const add = (id: string, kind = 'prompt', by = 'author') =>
+        old.query(
+          `INSERT INTO deleted_items (id, kind, deleted_by, import_key, deleted_at) VALUES ($1, $2, $3, 'key', now())`,
+          [id, kind, by],
+        )
+      await add('Deleted001')
+      await add('Deleted002', 'skill', 'admin')
+      await add('Deleted003')
+      await expect(add('Deleted001')).rejects.toThrow(/unique constraint/)
+      for (const bad of [() => add('Deleted004', 'user'), () => add('Deleted005', 'prompt', 'nobody')]) {
+        await expect(bad()).rejects.toThrow(/check constraint/)
+      }
     } finally {
       await old.close()
       await rm(dir, { recursive: true, force: true })

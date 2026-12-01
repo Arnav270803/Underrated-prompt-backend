@@ -230,7 +230,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
       return c.json(await s.prompts.update(c.get('identity'), id, await readJson(c, promptRequest)))
     })
     app.delete('/api/prompts/:id', signedIn, async (c) =>
-      c.json(await s.prompts.remove(c.get('identity'), promptIdParam(c))),
+      c.json(await s.deletion.remove(c.get('identity'), 'prompt', promptIdParam(c))),
     )
     app.get('/api/me/skills', signedIn, async (c) => c.json(await s.skills.listMine(c.get('identity'))))
     app.post('/api/skills', signedIn, async (c) =>
@@ -241,7 +241,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
       return c.json(await s.skills.update(c.get('identity'), id, await readJson(c, skillRequest)))
     })
     app.delete('/api/skills/:id', signedIn, async (c) =>
-      c.json(await s.skills.remove(c.get('identity'), skillIdParam(c))),
+      c.json(await s.deletion.remove(c.get('identity'), 'skill', skillIdParam(c))),
     )
 
     app.get('/api/admin/queue', signedIn, admin, async (c) => c.json(await s.moderation.queue(c.get('identity'))))

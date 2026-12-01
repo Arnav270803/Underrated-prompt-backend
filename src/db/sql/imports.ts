@@ -26,10 +26,12 @@ export async function findImported(
   return rows[0] ?? null
 }
 
-/** Whether a prompt or a skill has this ID. (They are counted by ID alone, so none may be used twice.) */
+/** Whether a prompt or a skill has this ID, or had it. (They are counted by ID alone, so none may be used twice.) */
 export async function idTaken(q: Queryable, id: string): Promise<boolean> {
   const { rowCount } = await q.query(
-    'SELECT 1 FROM prompts WHERE id = $1 UNION ALL SELECT 1 FROM skills WHERE id = $1',
+    `SELECT 1 FROM prompts WHERE id = $1
+     UNION ALL SELECT 1 FROM skills WHERE id = $1
+     UNION ALL SELECT 1 FROM deleted_items WHERE id = $1`,
     [id],
   )
   return rowCount > 0

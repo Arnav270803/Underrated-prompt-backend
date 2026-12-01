@@ -6,7 +6,7 @@
  *   created     it wasn't here
  *   updated     it is here, and its source (or what is said about it) has changed since the last import
  *   unchanged   it is here, as it was imported (or as the admin has edited it since)
- *   removed     it was here and was taken down: it stays down
+ *   removed     it was here and was taken down or deleted: it stays away
  *   duplicate   the same text is on the site already, posted by somebody: nothing is imported
  *
  * An item is known by its `key`, never by its title, so running this twice can't post anything twice.
@@ -20,6 +20,7 @@ import { isUniqueViolation } from '../core/errors'
 import { sha256Hex } from '../core/hash'
 import { newPromptId } from '../core/ids'
 import { mayRedistribute } from '../core/licences'
+import { findDeletedImport } from '../db/sql/deletion'
 import {
   findImported,
   idTaken,
@@ -147,6 +148,9 @@ async function writeItem(q: Queryable, item: ImportItem, authorId: string, now: 
     const { id, slug } = existing
     if (existing.status !== 'published') return { outcome: 'removed', id, slug }
     if (existing.import_hash === hash) return { outcome: 'unchanged', id, slug }
+  } else {
+    const deleted = await findDeletedImport(q, item.kind, item.key)
+    if (deleted) return { outcome: 'removed', id: deleted }
   }
 
   const id = existing?.id ?? (await newId(q))

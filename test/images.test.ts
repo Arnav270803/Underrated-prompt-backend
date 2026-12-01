@@ -28,7 +28,6 @@ import {
   uploadSlotResponse,
 } from '../src/contract/schemas'
 import { DAY, HOUR, MINUTE } from '../src/core/time'
-import { deleteSkill } from '../src/db/sql/skills'
 import { type PublisherTask, runPublisher } from '../src/publisher/run'
 import { importItems, importRequest } from '../src/services/imports'
 import { S3Storage } from '../src/storage/s3'
@@ -558,7 +557,7 @@ describe('skills that creators share', () => {
     const other = await t.creator('other.one')
     const path = `/api/skills/${skill.id}`
     expect((await t.request('PATCH', path, { token: other, body: skillInput() })).status).toBe(404)
-    expect((await t.request('DELETE', path, { token: other })).status).toBe(404)
+    expect((await t.request('DELETE', path, { token: other })).status).toBe(403)
     expect((await t.request('GET', '/api/me/skills', { token: other })).json).toEqual({ items: [] })
     expect((await t.request('GET', '/api/me/skills')).status).toBe(401)
     await t.request('POST', '/api/admin/users/other.one/ban', { token: admin, body: {} })
@@ -594,8 +593,6 @@ describe('skills that creators share', () => {
     expect((await t.db.query('SELECT kind, ref FROM outbox')).rows).toEqual([{ kind: 'skill', ref: skill.id }])
     const locked = await t.request('PATCH', `/api/skills/${skill.id}`, { token, body: skillInput() })
     expect(locked.status).toBe(409)
-    // Nor can it be withdrawn by a request that still saw it waiting.
-    expect(await deleteSkill(t.db, skill.id)).toBe(false)
     const { rows } = await t.db.query<{ action: string }>(
       `SELECT action FROM admin_log WHERE target_id = $1 AND target_type = 'skill' ORDER BY id`,
       [skill.id],

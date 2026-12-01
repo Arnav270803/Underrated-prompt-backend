@@ -47,6 +47,7 @@ import {
   publishedIdsAfter,
   publishedIdsByAuthor,
   publishedPromptIds,
+  type RemovalEvent,
   rankInputs,
   readOutbox,
   reconcileLikes,
@@ -326,11 +327,11 @@ class Run {
       case 'publish':
         return this.publish(event.ref)
       case 'unpublish':
-        return this.unpublish(event.ref)
+        return this.unpublish(event.ref, event.payload as RemovalEvent)
       case 'skill':
         return this.publishSkill(event.ref)
       case 'unskill':
-        return this.unpublishSkill(event.ref)
+        return this.unpublishSkill(event.ref, event.payload as RemovalEvent)
       case 'author':
         return this.author(event.ref, event.payload as AuthorEvent)
     }
@@ -354,14 +355,21 @@ class Run {
     this.lists = this.search = this.sitemap = true
   }
 
-  /** A removal: delete its page, preview and images, and fix every list and page that showed it. */
-  async unpublish(promptId: string) {
-    const prompt = await getPrompt(this.db, promptId)
+  /**
+   * Taken down, or deleted: its page, preview and images go, and every list and page that showed it is fixed. (Once it is
+   * deleted, all that is known about it is in the event.)
+   */
+  async unpublish(promptId: string, removal: RemovalEvent) {
+    await this.deletePrivateFiles(promptId, removal)
+    if (removal.public === false) return
+    const author = (await getPrompt(this.db, promptId))?.author_id ?? removal.author
     await this.removeImages('prompt', promptId)
     await this.writer.delete(FILE_PATHS.prompt(promptId), { invalidate: true })
     await this.writer.delete(FILE_PATHS.og(promptId), { invalidate: true })
-    if (prompt) this.creators.add(prompt.author_id)
+    if (author) this.creators.add(author)
     this.lists = this.search = this.sitemap = true
+    // The CDN would keep these two for minutes, and the first has all of its text.
+    for (const key of [FILE_PATHS.searchIndex, FILE_PATHS.sitemap]) this.writer.invalidate(`/${key}`)
     // Pages whose "More like this" showed it get a new list now, so nothing links to a missing page.
     await this.refreshRelated(await promptsReferencing(this.db, [promptId]))
   }
@@ -378,14 +386,29 @@ class Run {
     this.skills = this.sitemap = true
   }
 
-  /** A skill taken down: its page, preview and images go, and every list that showed it is rewritten. */
-  async unpublishSkill(skillId: string) {
-    const skill = await getSkill(this.db, skillId)
+  /** The same for a skill: every list that showed it is rewritten. */
+  async unpublishSkill(skillId: string, removal: RemovalEvent) {
+    await this.deletePrivateFiles(skillId, removal)
+    if (removal.public === false) return
+    const author = (await getSkill(this.db, skillId))?.author_id ?? removal.author
     await this.removeImages('skill', skillId)
     await this.writer.delete(FILE_PATHS.skill(skillId), { invalidate: true })
     await this.writer.delete(FILE_PATHS.og(skillId), { invalidate: true })
-    if (skill) this.creators.add(skill.author_id)
+    if (author) this.creators.add(author)
     this.skills = this.sitemap = true
+    this.writer.invalidate(`/${FILE_PATHS.sitemap}`)
+  }
+
+  /**
+   * The images, as they were checked, of something deleted. The API has deleted them already, unless storage failed it just
+   * then. (They were never public, so if it fails again, that is no reason to keep the site from being updated.)
+   */
+  async deletePrivateFiles(itemId: string, { files = [] }: RemovalEvent) {
+    await mapLimit(files, CONCURRENCY, (key) =>
+      this.storage
+        .deletePrivate(key)
+        .catch((error) => this.deps.log.error('Could not delete a file of something deleted', { itemId, key, error })),
+    )
   }
 
   /**

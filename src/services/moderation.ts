@@ -162,8 +162,7 @@ export function createModerationService({ db, storage, clock, log }: Deps) {
       requireAdmin(identity)
       const now = clock()
       await db.tx(async (q) => {
-        const removed = await removePublishedPrompt(q, id, 'admin', reason, now)
-        if (!removed) {
+        if (!(await removePublishedPrompt(q, id, reason, now))) {
           const exists = await getPrompt(q, id)
           throw exists ? fail.conflict('Only published prompts can be removed.') : fail.notFound()
         }

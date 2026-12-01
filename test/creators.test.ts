@@ -286,7 +286,7 @@ describe('editing and deleting', () => {
     const created = await t.request('POST', '/api/prompts', { token: owner, body: promptInput() })
     const id = created.json.id
     expect((await t.request('PATCH', `/api/prompts/${id}`, { token: other, body: promptInput() })).status).toBe(404)
-    expect((await t.request('DELETE', `/api/prompts/${id}`, { token: other })).status).toBe(404)
+    expect((await t.request('DELETE', `/api/prompts/${id}`, { token: other })).status).toBe(403)
     const mine = await t.request('GET', '/api/me/prompts', { token: other })
     expect(mine.json.items.map((i: { id: string }) => i.id)).not.toContain(id)
   })
@@ -308,19 +308,14 @@ describe('editing and deleting', () => {
     expect(locked.status).toBe(409)
   })
 
-  it('deleting a published prompt takes it down and queues the unpublish', async () => {
+  it('deleting a published prompt deletes it for good and queues the unpublish', async () => {
     const id = await t.publish({}, 'tara')
     const token = await t.creator('tara')
     await t.db.query('DELETE FROM outbox')
     expect((await t.request('DELETE', `/api/prompts/${id}`, { token })).status).toBe(200)
-    const { rows } = await t.db.query<{ status: string; removed_by: string }>(
-      'SELECT status, removed_by FROM prompts WHERE id = $1',
-      [id],
-    )
-    expect(rows[0]).toEqual({ status: 'removed', removed_by: 'author' })
+    expect((await t.db.query('SELECT 1 FROM prompts WHERE id = $1', [id])).rowCount).toBe(0)
     const outbox = await t.db.query<{ kind: string; ref: string }>('SELECT kind, ref FROM outbox')
     expect(outbox.rows).toEqual([{ kind: 'unpublish', ref: id }])
-    // Hidden from their list, and gone for good from their point of view.
     const mine = await t.request('GET', '/api/me/prompts', { token })
     expect(mine.json.items.map((i: { id: string }) => i.id)).not.toContain(id)
     expect((await t.request('DELETE', `/api/prompts/${id}`, { token })).status).toBe(404)
