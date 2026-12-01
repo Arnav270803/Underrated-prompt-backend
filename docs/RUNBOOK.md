@@ -9,6 +9,7 @@ How to deploy and run the backend in AWS. Everything here happens in `us-east-1`
 - [Routine deploys](#routine-deploys)
 - [Pausing to save money](#pausing-to-save-money)
 - [Launch](#launch)
+- [A domain of your own](#a-domain-of-your-own)
 - [Making someone an admin](#making-someone-an-admin)
 - [Creators' photos](#creators-photos)
 - [Importing Admin choice content](#importing-admin-choice-content)
@@ -101,7 +102,7 @@ Then delete what was kept and isn't needed (for a database that was never create
 
 ## Routine deploys
 
-The same deploy command again (add `--yes` to skip the question). Each run deploys the data stack (usually no changes), applies new migrations, then the app stack. Migrations must add before they remove, so old and new code both work during the deploy.
+The same deploy command again, with all its flags (add `--yes` to skip the question). Each run deploys the data stack (usually no changes), applies new migrations, then the app stack. Migrations must add before they remove, so old and new code both work during the deploy.
 
 Frontend only: `npm run deploy -- frontend`. It builds with the site's address (for the link-preview tags), syncs `assets/` (hashed files, cached a year), uploads `index.html` with `no-cache` and the other files (icons, link-preview image) cached an hour, refreshes the CDN's copy of `index.html` and the root files, and never touches `data/`, `img/` or `og/`, which belong to the publisher.
 
@@ -124,11 +125,51 @@ While paused, the site's pages still load from the CDN, but likes, sign-in actio
 ## Launch
 
 1. Clear the test data (ask Claude: the database and the public files are reset together). For the Visitors counter: `BEGIN; DELETE FROM visitors; UPDATE site_stats SET unique_visitors = 0, visitors = 0; COMMIT;` (the daily check would correct the total too, within a day). It starts again from the visitors who arrive after the reset; browsers that were here before count once more, as new ones.
-2. Optional: a domain, with an ACM certificate in `us-east-1`; deploy with `--domain` and `--certificate-arn`. Do it before launch: browsers keep their visitor ID per address, so a move makes everyone a new visitor, once.
+2. The domain, if it isn't there yet ([A domain of your own](#a-domain-of-your-own)). Do it before launch: browsers keep their visitor ID per address, so a move makes everyone a new visitor, once.
 3. Make sure the AWS account is on the **Paid plan** (Billing → *Upgrade plan*; credits carry over). The CloudFront flat-rate plans need it, and the next deploy brings the database back to 7 days of backups.
 4. Deploy with `--waf`, then CloudFront console → the distribution → *Pricing plan* → **Free** flat-rate plan. The plan includes the firewall; once on it, the firewall must stay on.
 5. Google Auth Platform → Audience → **Publish app**, so anyone can sign in.
 6. Smoke test again.
+
+---
+
+## A domain of your own
+
+The site's domain is `uprompt.in`, registered at GoDaddy. Its DNS stays there (a Route 53 hosted zone would be $0.50 a month for nothing), and the site answers at:
+
+| Address | How | |
+|---|---|---|
+| `https://www.uprompt.in` | at GoDaddy, `www` is a CNAME to the CloudFront address | **the** address: `SiteUrl`, link previews, the sitemap, the review email |
+| `uprompt.in` | at GoDaddy, forwarded (301) to `https://www.uprompt.in`: the bare domain can't be a CNAME | the distribution answers to it as well, should its DNS ever lead there |
+| `https://<DistributionDomain>` (`….cloudfront.net`) | always there | a fallback that needs no DNS: signing in and sending pictures work there as well |
+
+1. **The domain must work.** `nslookup -type=ns uprompt.in` has to name GoDaddy's servers (`….domaincontrol.com`). "Non-existent domain" means it isn't in the `.in` zone: GoDaddy holds a new `.in` domain back (`client hold` in its [registry entry](https://rdap.nixiregistry.in/rdap/domain/uprompt.in)), usually until its owner's identity is verified (KYC) in the GoDaddy account. Nothing below works before that.
+2. **Certificate** (free, once, in `us-east-1`, for both names):
+   ```sh
+   aws acm list-certificates --profile underrated --region us-east-1     # is there one already?
+   aws acm request-certificate --profile underrated --region us-east-1 --domain-name www.uprompt.in \
+     --subject-alternative-names uprompt.in --validation-method DNS --idempotency-token uprompt \
+     --tags Key=project,Value=underrated-prompts Key=stage,Value=prod
+   # its status, and the CNAME record each name needs
+   aws acm describe-certificate --profile underrated --region us-east-1 --certificate-arn <arn> \
+     --query "Certificate.[Status, DomainValidationOptions[].[DomainName, ResourceRecord.Name, ResourceRecord.Value]]"
+   ```
+   Add the two records at GoDaddy, without `.uprompt.in` in the name (GoDaddy adds it). The status turns to `ISSUED` by itself, usually within the hour. Leave the records in place: the automatic renewals need them. After 72 hours without them it is `VALIDATION_TIMED_OUT`: request it again. The records stay the same, the ARN doesn't.
+3. **`www`,** before the deploy, because the site's links lead there from then on: at GoDaddy, change the `www` record it made by itself to CNAME → `<DistributionDomain>`. Until the deploy, `www` shows a certificate warning (over http, CloudFront's 403 page), nothing worse.
+4. **Deploy,** once the certificate is issued. The three flags belong to every backend deploy from now on:
+   ```sh
+   npm run deploy -- --check --domain www.uprompt.in --domain-aliases uprompt.in --certificate-arn <arn>    # read-only
+   npm run deploy -- --google-client-id <id> --auth-prefix <prefix> \
+     --domain www.uprompt.in --domain-aliases uprompt.in --certificate-arn <arn> --yes
+   ```
+   A deploy is refused while the certificate isn't issued for every name. Later ones without the domain are refused as well, because they would take it off the site; `--no-domain` does that on purpose.
+5. **Link previews and the sitemap** hold whole addresses. Have them rewritten (`{"force":["rebuild"]}`, see [Rebuilding the public files](#rebuilding-the-public-files)), then `npm run deploy -- frontend`.
+6. **The bare domain:** GoDaddy → the domain → *DNS* → *Forwarding* → domain → `https://www.uprompt.in`, permanent (301), without masking.
+7. **Check** both addresses: the smoke test with each as `--base`, and signing in at each.
+
+The other places that name addresses follow from the flags: Cognito's return and sign-out addresses and the uploads bucket's CORS (`appOrigins` in `infra/app-stack.ts`). **Google needs nothing:** it only ever sends people back to Cognito (`GoogleRedirectUri`), and that address stays.
+
+What a browser keeps, it keeps per address: at a new one everybody is a new visitor once, signs in again, and starts without the prompts they saved and the likes they gave (which still count).
 
 ---
 
@@ -138,7 +179,7 @@ Admins are the people on the **admin list**: Google accounts whose verified emai
 
 ```sh
 npm run deploy -- admin --email you@gmail.com      # several: a@gmail.com,b@gmail.com (replaces the list)
-npm run deploy -- --google-client-id <id> --auth-prefix <prefix> --yes    # your usual backend deploy, to apply it
+npm run deploy -- --google-client-id <id> --auth-prefix <prefix> --yes    # your usual backend deploy (all its flags), to apply it
 ```
 
 The first command saves the list in SSM (`/underrated/prod/admin-emails`, free) and keeps the Cognito group `admin` in step with it (adds listed people who have signed in, takes everyone else out). The group is only a mirror for the AWS console: being in it grants nothing. The list works before the person has ever signed in: the admin pages (the **Admin** link in the sidebar, or at the top on a phone, and `/admin`) appear on their first sign-in. Each backend deploy reads the list and gives it to the `api` Lambda (`ADMIN_EMAILS`); `npm run deploy -- --check` shows it. With no list, nobody is an admin.
@@ -281,7 +322,7 @@ Backups are automatic (7 days, point-in-time). RDS console → the instance → 
 
 ## Rebuilding the public files
 
-The publisher rewrites every page once a week by itself. To force it now (after a restore, or a change to the file formats):
+The publisher rewrites every page once a week by itself. To force it now (after a restore, a change to the file formats, or a new address):
 
 ```sh
 aws lambda invoke --region us-east-1 --function-name <PublisherFunctionName> \

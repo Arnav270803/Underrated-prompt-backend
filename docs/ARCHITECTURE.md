@@ -1,6 +1,6 @@
 # Underrated Prompt — Architecture
 
-**Status:** v1 deployed to AWS (pre-launch) · **Last updated:** 2026-11-29
+**Status:** v1 deployed to AWS (pre-launch) · **Last updated:** 2026-12-01
 
 This document started as the proposal in the project folder and now lives in the backend repo. §0 lists what changed while building it; [BACKEND_PLAN.md](../BACKEND_PLAN.md) has the build plan and [RUNBOOK.md](RUNBOOK.md) the operating steps.
 
@@ -55,6 +55,7 @@ Three constraints drive every decision in this document:
 | Profiles | a header with three totals; avatars generated from the handle | a **creator pass** (totals, what they make, badges) and a photo of one's own, or a generated mark in the logo's geometry ([§4.8](#48-the-creator-pass-and-photos)) | the owner's brief (2026-11-29) |
 | Somebody else's work | not planned | a **credit** on it (authors, exact source, licence and its notice), and an **Admin choice** badge and list for what the admin picks; posted by the site's own account ([§4.9](#49-credits-admin-choice-and-the-import)) | the owner's brief (2026-11-29) |
 | Skills | "coming next" | a list and a page each, in a table of their own, counted like prompts ([§4.10](#410-skills)) | the owner's brief (2026-11-29) |
+| The domain's DNS | a Route 53 hosted zone | stays at the registrar (GoDaddy): `www` is a CNAME to CloudFront, the bare domain forwards to it ([§3](#the-sites-addresses)) | free, and nothing has to move |
 
 ---
 
@@ -186,6 +187,17 @@ Two non-obvious choices:
 
 - **No CloudFront "custom error responses" for SPA fallback.** They apply to the whole distribution, so they would also turn the API's 404 and 403 responses into `index.html`.
 - **The API sits behind the same domain.** Writes need no CORS preflight (one fewer round trip), and WAF rate limits cover the API too. CloudFront adds a secret origin header and the Lambda rejects requests without it, so nobody can skip WAF by calling the raw `execute-api` URL.
+
+### The site's addresses
+
+With a domain ([RUNBOOK.md](RUNBOOK.md#a-domain-of-your-own)) the site answers at it (`www.uprompt.in`), at its other names, and still at its CloudFront address: a fallback that needs no DNS. The domain is the one it goes by: link previews, the sitemap and the review email lead there (`PUBLIC_BASE_URL`, and `VITE_SITE_URL` in the frontend's build).
+
+The app itself knows none of them. It asks whatever address it is on for files and the API, and comes back from signing in to where it left, so one build works at all of them. What has to know them:
+
+- **Cognito's return and sign-out addresses, and the uploads bucket's CORS,** from one list (`appOrigins` in `infra/app-stack.ts`). Google isn't among them: it sends people back to Cognito, whose address a domain doesn't change.
+- **The API has no list.** A page calls it at its own address, so it needs no CORS and approves none. A page at one of the addresses can't call the API at another, as no other site can.
+
+What a browser keeps belongs to one address: its visitor ID ([§4.6](#46-visitor-counters-total-and-live)), what it saved and liked, its sign-in. At a new address everybody starts over, once.
 
 ---
 
@@ -716,7 +728,7 @@ us-east-1 prices, checked 2026-11-11, with the account on the Paid plan. Charges
 | API Gateway HTTP API | $0 | ~$0.15 | $1 per million requests |
 | Cognito (Lite) | $0 | $0 | 10k MAU free |
 | CloudWatch, SNS, Scheduler, Budgets | $0 | $0 | within free tiers |
-| Route 53 hosted zone | $0 | $0 | covered once attached to the CloudFront plan |
+| DNS, TLS certificate | $0 | $0 | DNS at the domain's registrar; a public ACM certificate (SNI, never dedicated IPs) |
 | **Usage total** | **$0** | **< $1** | |
 
 Plus a domain, about $10–15/year.
