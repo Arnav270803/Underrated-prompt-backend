@@ -639,7 +639,7 @@ Numbered SQL files in `migrations/`, applied in order by a small runner (`src/db
 
 **Loading** (2026-12-02): quick things show nothing.
 
-- *Before the app:* a loading screen in `index.html` (inline CSS and outlines, 5 KB; no script, nothing to fetch): the site's name in the serif, lit from the left, over a thin line. It stays hidden for its first 360 ms, so a fast or cached load never sees it. It lets every click through, and the app takes it away as soon as its shell is there (`src/lib/boot.ts`), 6 s after it started at the latest.
+- *Before the app:* a loading screen in `index.html` (inline CSS and outlines, 5 KB; no script, nothing to fetch): the site's name in the serif, lit from the left, over a thin line. It stays hidden for its first 360 ms, so a fast or cached load never sees it. The build puts the stylesheet behind it in the body (`vite.boot.ts`), so it doesn't wait for that either. It lets every click through, and the app takes it away as soon as its shell is there (`src/lib/boot.ts`), 6 s after it started at the latest.
 - *A page whose code is still loading:* on the first page that is opened, its own skeleton in the shell that is there already; from one page to another, the page before stays.
 - *What a page reads:* skeletons with the lines of the real thing in their places (`src/components/skeletons.tsx`, `detail/skeleton.tsx`).
 - *Either, for more than 200 ms:* a thin line across the top (`TopProgress.tsx`). What was shown stays long enough not to flash (`src/lib/delayed.ts`).
