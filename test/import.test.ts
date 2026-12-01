@@ -402,6 +402,20 @@ describe('on the site', () => {
     expect(visitor).not.toHaveProperty('skills')
   })
 
+  it('at a new address, one forced rebuild has every link preview and the sitemap lead there', async () => {
+    const pages = [FILE_PATHS.og(promptId), FILE_PATHS.og(visitorsPrompt), FILE_PATHS.og(skillId), FILE_PATHS.sitemap]
+    const moved = { ...t.deps, config: { ...t.config, PUBLIC_BASE_URL: 'https://www.example.com' } }
+    const here = 'https://underrated.example/'
+    const there = 'https://www.example.com/'
+    for (const [deps, base, old] of [[moved, there, here] as const, [t.deps, here, there] as const]) {
+      expect((await runPublisher(deps, { force: ['rebuild'] })).rebuilding).toBe(false)
+      for (const page of pages) {
+        expect(await text(page), page).toContain(base)
+        expect(await text(page), page).not.toContain(old)
+      }
+    }
+  })
+
   it('imported again, unchanged: the next run writes nothing', async () => {
     expect(await outcomes(prompt(), skill())).toEqual(['unchanged', 'unchanged'])
     t.advance(MINUTE)
