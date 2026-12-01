@@ -13,6 +13,7 @@ How to deploy and run the backend in AWS. Everything here happens in `us-east-1`
 - [Making someone an admin](#making-someone-an-admin)
 - [Creators' photos](#creators-photos)
 - [Example images](#example-images)
+- [Deleting a prompt or a skill](#deleting-a-prompt-or-a-skill)
 - [Importing Admin choice content](#importing-admin-choice-content)
 - [Alarms and what to do](#alarms-and-what-to-do)
 - [Kill switch](#kill-switch)
@@ -257,6 +258,37 @@ INSERT INTO outbox (kind, ref) SELECT 'skill', skill_id FROM gone;    -- for a p
 
 ---
 
+## Deleting a prompt or a skill
+
+**On the site:** *Delete* on its page (whoever posted it, and admins), on your own profile, and under **Admin → Admin choice**. It is for good (docs/ARCHITECTURE.md §4.12): its text, its counters and its images are gone at once, and it is off the site within a minute or two. *Take down*, beside it, is for moderating: that keeps the row and the reason, and its creator sees it.
+
+What an import posted and you deleted doesn't come back with the next import. To let it come back: `DELETE FROM deleted_items WHERE import_key = '<key>';` (the keys are in `scripts/admin-choice-import-manifest.json`); it then gets a new ID.
+
+What was deleted, and by whom:
+
+```sql
+SELECT id, kind, deleted_by, import_key, deleted_at FROM deleted_items ORDER BY deleted_at DESC LIMIT 20;
+SELECT target_type, target_id, detail, created_at FROM admin_log WHERE action = 'delete' ORDER BY created_at DESC LIMIT 20;   -- by admins
+```
+
+By hand, if the site's pages aren't available (CloudShell, see [Running SQL by hand](#running-sql-by-hand)): all of it in one statement. The publisher does the rest on its next run.
+
+```sql
+BEGIN;
+WITH files AS (SELECT array_agg(f) AS keys FROM prompt_images i, unnest(ARRAY[i.full_key, i.thumb_key]) AS f WHERE i.prompt_id = '<id>'),
+     gone AS (DELETE FROM prompts WHERE id = '<id>' RETURNING id, author_id, import_key),
+     line AS (INSERT INTO deleted_items (id, kind, deleted_by, import_key, deleted_at)
+              SELECT id, 'prompt', 'admin', import_key, now() FROM gone)
+INSERT INTO outbox (kind, ref, payload)
+SELECT 'unpublish', gone.id, jsonb_build_object('author', author_id, 'files', COALESCE(to_jsonb(files.keys), '[]'), 'public', true) FROM gone, files;
+COMMIT;
+-- a skill: skills, skill_images, skill_id, 'skill' and 'unskill' instead
+```
+
+An accident can only be put right from a backup ([Restoring the database](#restoring-the-database)).
+
+---
+
 ## Importing Admin choice content
 
 Posts the prompts and skills in `scripts/admin-choice/catalogs` as `@underrated`, credited and marked as Admin choice (docs/ARCHITECTURE.md §4.9). Each text comes from GitHub at a pinned commit, so the machine needs the internet; nothing is kept but the manifest.
@@ -275,11 +307,11 @@ npm run import:admin-choice -- --aws            # into production; add --yes to 
 2. `npm run import:admin-choice -- --aws --yes` from this folder. It needs nothing set: it uses the AWS CLI profile `underrated` (`AWS_PROFILE` is ignored) and only the account in `.deploy` (see *Before the first deploy*), and finds the `migrate` Lambda in the data stack's outputs. That Lambda writes, as the `migrator` role; no password, token or sign-in is involved. The profile needs `lambda:InvokeFunction` on it, `cloudformation:DescribeStacks` and `sts:GetCallerIdentity`.
 3. The publisher has everything on the site within a minute or two. Commit the manifest it wrote.
 
-Running it again is safe, also after a failure halfway: nothing is posted twice (ARCHITECTURE §4.9 has the rules). The manifest counts each outcome: `created`, `updated`, `unchanged`, `removed` (taken down here: it stays down), `duplicate` (the text is on the site already), `failed` (the reason is beside it).
+Running it again is safe, also after a failure halfway: nothing is posted twice (ARCHITECTURE §4.9 has the rules). The manifest counts each outcome: `created`, `updated`, `unchanged`, `removed` (taken down or deleted here: it stays away), `duplicate` (the text is on the site already), `failed` (the reason is beside it).
 
 **Adding or changing something:** put it in the catalog, give it an entry in `sources.ts` (its commit, its file, how to cut it out), and look at `--dry-run --only "its title"`. A newer commit in `sources.ts` updates what is on the site on the next run. An entry that is taken out of the catalog stays on the site until the admin removes it.
 
-**Taking something down, or giving a better credit:** on its page, or under **Admin → Admin choice**. Both survive the next import.
+**Taking something down, deleting it, or giving a better credit:** on its page, or under **Admin → Admin choice**. All of them survive the next import.
 
 The site's own account can't be signed in to, and isn't in Cognito. To see it: `SELECT handle, display_name, created_at FROM users WHERE cognito_sub = 'site:underrated';`
 

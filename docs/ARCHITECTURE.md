@@ -1,6 +1,6 @@
 # Underrated Prompt — Architecture
 
-**Status:** v1 deployed to AWS (pre-launch) · **Last updated:** 2026-12-01
+**Status:** v1 deployed to AWS (pre-launch) · **Last updated:** 2026-12-02
 
 This document started as the proposal in the project folder and now lives in the backend repo. §0 lists what changed while building it; [BACKEND_PLAN.md](../BACKEND_PLAN.md) has the build plan and [RUNBOOK.md](RUNBOOK.md) the operating steps.
 
@@ -56,6 +56,7 @@ Three constraints drive every decision in this document:
 | Somebody else's work | not planned | a **credit** on it (authors, exact source, licence and its notice), and an **Admin choice** badge and list for what the admin picks; posted by the site's own account ([§4.9](#49-credits-admin-choice-and-the-import)) | the owner's brief (2026-11-29) |
 | Skills | "coming next" | a list and a page each, in a table of their own, counted like prompts; creators share them as they share prompts, with the same review ([§4.10](#410-skills)) | the owner's briefs (2026-11-29, 2026-12-01) |
 | The domain's DNS | a Route 53 hosted zone | stays at the registrar (GoDaddy): `www` is a CNAME to CloudFront, the bare domain forwards to it ([§3](#the-sites-addresses)) | free, and nothing has to move |
+| Deleting | an author's deletion marks the row as removed | whoever posted something, or an admin, deletes it for good: its row, everything that hangs on it and its files ([§4.12](#412-deleting)) | the owner's brief (2026-12-02): deleted means deleted |
 
 ---
 
@@ -250,16 +251,17 @@ stateDiagram-v2
   [*] --> pending: user submits
   pending --> published: admin approves
   pending --> rejected: admin rejects (reason optional)
-  pending --> [*]: author withdraws
-  published --> removed: admin removes or author deletes
-  rejected --> [*]
-  removed --> [*]
+  published --> removed: admin takes it down, with a reason
+  pending --> [*]: deleted
+  rejected --> [*]: deleted
+  published --> [*]: deleted
+  removed --> [*]: deleted
 ```
 
 1. `POST /api/prompts` validates the input with Zod, checks the user's limits, rejects exact duplicates (a unique index on a hash of the normalized text) and stores the prompt as `pending` (also the column's default, migration 0003). A pending or rejected prompt is on no public file: not in a feed, a category, search, the sitemap, a creator page or a link preview, and its images stay in the private bucket. Only its author (on their own profile) and the admin see it.
 2. You review at `/admin` (the **Admin** link, shown only to admins), a lazy-loaded screen with keyboard shortcuts (approve / reject with an optional reason / next). The server checks the admin list on every admin route (verified email on the list, any letter case; signed out 401, anyone else 403); hiding the page in the UI is not the protection. RUNBOOK.md, "Making someone an admin", sets the list.
 3. Approving sets `published` and adds an outbox row. Within a minute the publisher writes the prompt's data file, its link-preview page and the updated feeds.
-4. Published prompts can't be edited, which blocks "get approved, then edit it into spam". Waiting and rejected prompts can be edited; an edit sends them back to the queue.
+4. Published prompts can't be edited, which blocks "get approved, then edit it into spam". Waiting and rejected prompts can be edited; an edit sends them back to the queue. In any state, whoever posted it (or an admin) can delete it for good ([§4.12](#412-deleting)).
 5. A daily email tells you how many prompts are waiting. Lambdas inside the VPC can't reach SNS without a paid endpoint, so the publisher drops a small note in the private bucket and the `ops` Lambda, outside the VPC, sends the email.
 6. The review queue shows, for each prompt, the most similar published prompts (trigram similarity), so near-copies stand out, and every image it came with, large on a click.
 7. Skills go the same way (`POST /api/skills`, [§4.10](#410-skills)) and wait in the same queue, oldest first, marked as skills: with the whole text, since an agent does what it says, and the command, since people run it.
@@ -405,7 +407,7 @@ The admin switches the flag and edits or removes a credit on the item's own page
 1. *On the machine that runs it.* It reads the catalogs (`scripts/admin-choice/catalogs`, byte for byte as they were handed over) and `sources.ts`, which says where exactly each text is and how it's cut out: a whole file, a CSV row, a notebook cell, a list item, a section. It fetches every text, and the licence file beside it, from GitHub at one pinned commit. **The licence gate** (`gate.ts`, `src/core/licences.ts`) refuses what isn't clearly allowed: four names never, whatever their licence says; whatever the catalog says to skip; no licence; a licence that is unknown or forbids it. The licence file at that commit decides. Texts are never retyped: a file's YAML header may be left out, and where a prompt is a Python template its slots are written as `{{blanks}}`; either is said in the credit and in the manifest, next to the text's SHA-256.
 2. *Where the database can be reached.* `importItems` (`src/services/imports.ts`) checks every item again (a source, a licence that allows posting) and writes it. In AWS the only way in is the `migrate` Lambda (action `import`, invoked with IAM, database role `migrator`); locally it's called directly, or through the dev server.
 
-It can be run again at any time. An item is known by its `import_key` (where it's from, without the commit), and `import_hash` says whether anything about it changed since: a new key is created, a changed one updated, an equal one left alone. What was taken down stays down. The flag, and the publish date, are never touched again; a credit the admin edited stays, unless the source itself changed. A text that is on the site already, posted by somebody else, isn't posted twice. The outcome of each is in the manifest (`scripts/admin-choice-import-manifest.json`, and `.md` for reading).
+It can be run again at any time. An item is known by its `import_key` (where it's from, without the commit), and `import_hash` says whether anything about it changed since: a new key is created, a changed one updated, an equal one left alone. What was taken down stays down, and what was deleted stays away. The flag, and the publish date, are never touched again; a credit the admin edited stays, unless the source itself changed. A text that is on the site already, posted by somebody else, isn't posted twice. The outcome of each is in the manifest (`scripts/admin-choice-import-manifest.json`, and `.md` for reading).
 
 ### 4.10 Skills
 
@@ -417,7 +419,7 @@ A **skill** is instructions for an AI agent: a `SKILL.md`, posted whole, word fo
 - **Counting:** IDs come from the prompts' generator, and no prompt and skill have the same one. Impressions and uses go through the same heartbeat, the same once-per-browser-per-day sets and the same batches as prompts' (§4.7), and are added up in `skill_stats`. A use is opening the page, or copying a command or the text. The counters are in `data/stats/skills.json`, apart from the prompts'.
 - Likes, copies, saves and reports are for prompts only: those routes answer 404 for a skill.
 - Link previews and the sitemap have them: the router in front of the site sends preview bots from `/skills/<slug>-<id>` to `/og/<id>.html`, as from `/p/…`.
-- The admin takes one down with a reason, on its page or in the list (`POST /api/admin/skills/:id/remove`, in `admin_log` as `remove`).
+- The admin takes one down with a reason, on its page or in the list (`POST /api/admin/skills/:id/remove`, in `admin_log` as `remove`), or deletes it ([§4.12](#412-deleting)).
 
 ### 4.11 Example images
 
@@ -439,6 +441,24 @@ A prompt or a skill has **up to 4 images** of what it makes, in an order; none i
 
 **Once an hour** the publisher checks that the images of everything live are out, and copies those that aren't. That mends what a publisher from before skills had images would miss, or sweep away: the minutes of a deploy, or one that is rolled back.
 
+### 4.12 Deleting
+
+**Whoever posted a prompt or a skill can delete it, and so can an admin, whatever state it is in** (waiting, turned down, published, taken down). It is for good: there is no undo, and nothing of what it said is kept. The admin's other way, taking something down with a reason (§4.4), keeps the row, so its creator sees why it went.
+
+`DELETE /api/prompts/:id` and `DELETE /api/skills/:id` (`src/services/deletion.ts`). Who may is decided by the server alone: signed out is 401, somebody else's is 403, and what isn't there (any more) is 404, for admins too. One transaction:
+
+1. Locks the row, so an approval, an edit or a change of its images either went first or finds nothing.
+2. Deletes it. Its likes, counters, images, reports and "More like this" go with it (`ON DELETE CASCADE`), and the tallies that wait to be counted. The site's own numbers (Visitors and Live) have nothing to do with it and stay as they are.
+3. Leaves one line in `deleted_items` (migration 0009): the ID, so that nothing gets it again, and the key the import knew it by, so that no import brings it back ([§4.9](#49-credits-admin-choice-and-the-import)).
+4. Queues the publisher's event, `unpublish` or `unskill`, with what can't be looked up any more: whose it was and its private files.
+5. If it was an admin, not its poster: a row in `admin_log` (`delete`), with its title and whose it was.
+
+After it, the API deletes its private files (both sizes of every image). Should storage fail just then, the publisher tries again with the list in the event.
+
+**Off the site** it goes with the publisher's next run, as anything taken down: its data file, its link preview, its images, every list, the search index, the sitemap, its creator's page (or the whole page, if it was all they had), and every "More like this" that named it. The CDN is told to forget its page, its preview, its images, the search index and the sitemap; the lists catch up by themselves within half a minute. So it is gone everywhere within a minute or two. The browser it was deleted in doesn't show it any more from the moment the API says so, whatever the files still say (`src/lib/deleted.ts` in the frontend). In other people's browsers, *Saved* leaves out what isn't there.
+
+What was never on the site (waiting, turned down) has nothing to take off it: no file is written and nothing is invalidated.
+
 ---
 
 ## 5. The publisher
@@ -447,7 +467,7 @@ The publisher is the Lambda that turns database state into static files (`src/pu
 
 | When | What it does |
 |---|---|
-| every run | add up what is waiting (at most 250,000 tallies and 20,000 batches of impressions and uses) into the counters and the hourly/daily tables; refresh Live and the heartbeat pace; apply outbox events (approvals: copy images out, then mark the prompt live; removals: delete its files and images and ask the CDN to forget them; skills, the same way; the admin's picks, credits and images: the item's page and everything that shows its card; profile edits: the creator's page and cards, and their photo copied out or taken down); write `data/stats/site.json`, `data/stats/prompts.json` and `data/stats/skills.json` if they changed |
+| every run | add up what is waiting (at most 250,000 tallies and 20,000 batches of impressions and uses) into the counters and the hourly/daily tables; refresh Live and the heartbeat pace; apply outbox events (approvals: copy images out, then mark the prompt live; removals and deletions: delete its files and images and ask the CDN to forget them; skills, the same way; the admin's picks, credits and images: the item's page and everything that shows its card; profile edits: the creator's page and cards, and their photo copied out or taken down); write `data/stats/site.json`, `data/stats/prompts.json` and `data/stats/skills.json` if they changed |
 | every 5 minutes, and right after any content change | every feed (6 sorts × All, 10 types and Admin choice, every page), the 4 Trending windows and the list of skills |
 | hourly | creators whose counters moved (their totals and badges), "More like this" for a 24th of all prompts (so all of them daily), the sitemap, clean-up (expired rate counters, old hourly stats, upload slots never used), and a check that the images of everything live are out |
 | daily | re-derive like counters from the `likes` table, check the Visitors total against the `visitors` table, clear yesterday's "already counted" marks (`counted_today`, `seen_today`), the "prompts waiting" note |
@@ -512,8 +532,9 @@ Everything lives under `/api` and takes and returns JSON validated with Zod (`sr
 | `POST /api/me/avatar` · `PUT /api/me/avatar` · `DELETE /api/me/avatar` | creator | my photo: a 15-minute signed upload form; check what was uploaded and use it; remove it ([§4.8](#48-the-creator-pass-and-photos)) |
 | `GET /api/handles/:handle` | creator | is this handle free? |
 | `POST /api/uploads` | creator | a 15-minute signed upload form for one image, both sizes ([§4.11](#411-example-images)) |
-| `POST /api/prompts` · `PATCH /api/prompts/:id` · `DELETE /api/prompts/:id` | creator / author | submit; edit while waiting or rejected; withdraw or delete |
-| `POST /api/skills` · `PATCH /api/skills/:id` · `DELETE /api/skills/:id` | creator / author | the same for skills |
+| `POST /api/prompts` · `PATCH /api/prompts/:id` | creator / author | submit; edit while waiting or rejected |
+| `DELETE /api/prompts/:id` · `DELETE /api/skills/:id` | author or admin | delete it for good, whatever state it is in ([§4.12](#412-deleting)) |
+| `POST /api/skills` · `PATCH /api/skills/:id` | creator / author | submit and edit, the same for skills |
 | `GET /api/me/prompts` · `GET /api/me/skills` | creator | my submissions with status, reason and counters |
 | `GET /api/admin/queue` | admin | waiting prompts, each with similar published prompts, and waiting skills (`{ items, skills }`), oldest first, with their images |
 | `POST /api/admin/prompts/:id/approve` · `/reject` · `/remove` | admin | moderation |
@@ -576,7 +597,7 @@ The full schema is `migrations/0001_init.sql`. In short:
 | Content | `users` (Cognito ID, private email, handle, profile, photo, ban), `prompts` (status, text, type, tools, tags, duplicate hash, `live_at`, Admin choice, credit), `skills` (the same, with install steps, requirements and caveats), `prompt_images` and `skill_images` (up to 4 each; where the two files are, their size and shape, what they show, `published_at`), `uploads` (signed upload slots) |
 | Engagement | `likes` (one per prompt and browser), `tallies` and `tally_batches` (waiting to be counted), `counted_today` (impressions and uses) and `seen_today` (copies), both UNLOGGED and emptied daily, `prompt_stats`, `prompt_stats_hourly` (2 days), `prompt_stats_daily`, `skill_stats` |
 | Visitors | `visitors` (one row per browser ID, ever), `presence` (UNLOGGED), `site_stats` (one row; the total of unique visitors is kept in it), `rate_counters` (UNLOGGED, keys carry their time window) |
-| Moderation | `reports`, `admin_log` |
+| Moderation | `reports`, `admin_log`, `deleted_items` (the IDs and import keys of what was deleted for good) |
 | Publishing | `outbox`, `published_files` (content hashes), `prompt_related`, `app_state` (schedule bookmarks, the run lease) |
 
 Notable indexes: a partial unique index on `prompts.content_hash` for waiting and published prompts (no exact duplicates), a trigram index on published bodies (the originality check), partial indexes for the feed and the queue.
@@ -590,6 +611,7 @@ Notable indexes: a partial unique index on `prompts.content_hash` for waiting an
 - **Images of something published:** lock its row, compare what it has with what the editor saw, delete what is left out, update and insert the rest, an outbox row and a log row in one transaction. The new files are stored before, the old ones deleted after.
 - **Import:** each item in a transaction of its own: find its key (`FOR UPDATE`), then insert, update or leave it, with a stats row, an outbox row and a log row. One that fails changes nothing and stops nothing else.
 - **Approve:** `UPDATE … SET status = 'published' … WHERE id = … AND status = 'pending'`, a stats row, an outbox row and a log row in one transaction. Two admins approving at once publish it once.
+- **Delete:** lock the row, delete it (everything that refers to it cascades), a `deleted_items` row and an outbox row in one transaction; the files after it ([§4.12](#412-deleting)). If it meets the publisher adding up the same item's counters, PostgreSQL may give up one of the two: the deletion is tried again by itself, the run by the next one.
 - **Rate limits** are rows in `rate_counters` whose key includes the time window (e.g. `lk:m:<visitor>:2026-11-14T13:05`), incremented with one upsert.
 
 IDs: prompt IDs are 10 letters and digits (no `-`), so `/p/<slug>-<id>` always splits cleanly and old links keep working if the slug changes.
@@ -706,6 +728,7 @@ Check the default managed rules before launch. Submit a test prompt containing S
 | Like manipulation with fake accounts | Google-only sign-in, per-IP WAF limits, per-user limits. Later: discount likes from brand-new accounts and flag sudden bursts. |
 | Scripts inflate the Visitors counter with made-up IDs | Bot and script filters, WAF limits and a cap on new IDs per IP (§4.6). It's a vanity number, so approximate is acceptable. |
 | An approved prompt gets edited into spam | Published prompts can't be edited in v1. |
+| Somebody deletes what isn't theirs | The server compares the signed-in account with whoever posted it, in the transaction that deletes it; nothing the browser says counts. Every deletion by an admin is in `admin_log` (§4.12). |
 | Someone uploads an offensive photo, or something that isn't a photo | Signed-in creators only, rate-limited, one per creator; the server checks the bytes (a whole, still 256 × 256 WebP or JPEG, 60 KB at most) and stores exactly those; served as an image with `nosniff`. The admin sees every photo newest first and takes one down in two clicks, CDN included (§4.8). |
 | An example image is something else (a script, an animation, a huge picture), hides something (a location, a file behind it), or is swapped after the review | The server goes by the bytes: a whole, still WebP or JPEG within the limits, and nothing but the picture is kept, under a name no upload form can write to. Not public until the approval; the reviewer sees all of them. Served as an image with `nosniff` (§4.11). |
 | A shared skill makes agents or people do harm | Every skill is reviewed: the queue shows its whole text and its command, with a reminder of what both do. Invisible characters are left out of what is stored, so there is nothing a reviewer can't see. It can't be edited after the approval; the admin takes it down with one action. Its page says to read it before installing it (§4.10). |
