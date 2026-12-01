@@ -5,6 +5,7 @@ import {
   authorLabel,
   authorList,
   authorsShort,
+  creditByline,
   creditSentence,
   creditSource,
   licenseLabel,
@@ -88,6 +89,20 @@ describe('credits in words', () => {
       'Originally by @danielmiessler and Ben Camp, CC0 1.0 (public domain)',
     )
     expect(creditSentence({ authors: [ben] })).toBe('Originally by Ben Camp')
+  })
+
+  it('and as the byline of its page and its link preview: the same, in parts', () => {
+    const sourceUrl = `https://github.com/danielmiessler/Fabric/blob/${COMMIT}/x.md`
+    expect(creditByline({ authors: [daniel], sourceUrl, license: 'MIT' })).toBe(
+      'Originally by @danielmiessler · danielmiessler/Fabric on GitHub · MIT licence',
+    )
+    expect(creditByline({ authors: [ben], sourceUrl: 'https://www.example.org/x' })).toBe(
+      'Originally by Ben Camp · example.org',
+    )
+    expect(creditByline({ authors: [daniel, ben], license: 'CC0-1.0' })).toBe(
+      'Originally by @danielmiessler and Ben Camp · CC0 1.0 (public domain)',
+    )
+    expect(creditByline({ authors: [ben], sourceUrl: 'not an address' })).toBe('Originally by Ben Camp')
   })
 })
 

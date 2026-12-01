@@ -1,5 +1,5 @@
 /** The two non-JSON files: link-preview pages and the sitemap. All user text is escaped. */
-import { type Credit, creditSentence } from '../contract/credit'
+import { type Credit, creditByline } from '../contract/credit'
 import type { PromptDetail, PublicImage, SkillDetail } from '../contract/schemas'
 
 const SITE_NAME = 'Underrated Prompts'
@@ -23,9 +23,11 @@ interface PreviewImage {
   alt: string
 }
 
-/** Who made it: the credit, or whoever posted it. */
-const byLine = ({ credit, author }: { credit?: Credit; author: { displayName: string } }) =>
-  credit ? `${creditSentence(credit)}, posted by ${author.displayName}` : `by ${author.displayName}`
+/** Who made it, in the words its page has under the title: the credit and who posted it, or whoever did both. */
+function byLines({ credit, author }: { credit?: Credit; author: { displayName: string; handle: string } }): string[] {
+  const poster = `${author.displayName} @${author.handle}`
+  return credit ? [creditByline(credit), `Posted by ${poster}`] : [`By ${poster}`]
+}
 
 /** The first thing it made, or else its first image. */
 const coverOf = (images: readonly PublicImage[] = []) => images.find((i) => i.role === 'result') ?? images[0]
@@ -35,8 +37,9 @@ export function ogPage(prompt: PromptDetail, baseUrl: string): string {
   return previewPage(baseUrl, {
     path: promptPath(prompt),
     title: prompt.title,
+    heading: prompt.title,
     description: prompt.whatItDoes,
-    by: byLine(prompt),
+    by: byLines(prompt),
     image: coverOf(prompt.images),
   })
 }
@@ -46,16 +49,20 @@ export function skillOgPage(skill: SkillDetail, baseUrl: string): string {
   return previewPage(baseUrl, {
     path: skillPath(skill),
     title: `${skill.name} (agent skill)`,
+    heading: skill.name,
     description: skill.whatItDoes,
-    by: byLine(skill),
+    by: byLines(skill),
     image: coverOf(skill.images),
   })
 }
 
-/** People who open a preview page are sent on to the real one. */
+/**
+ * People who open a preview page are sent on to the real one. Its body is the head of that one: the title, what it does and
+ * the byline.
+ */
 function previewPage(
   baseUrl: string,
-  item: { path: string; title: string; description: string; by: string; image?: PreviewImage },
+  item: { path: string; title: string; heading: string; description: string; by: string[]; image?: PreviewImage },
 ): string {
   const { image } = item
   const base = baseUrl.replace(/\/+$/, '')
@@ -92,7 +99,9 @@ function previewPage(
     `<meta http-equiv="refresh" content="0; url=${path}">`,
     '</head>',
     '<body>',
-    `<p><a href="${path}">${title}</a> ${escapeHtml(item.by)}</p>`,
+    `<h1><a href="${path}">${escapeHtml(item.heading)}</a></h1>`,
+    `<p>${description}</p>`,
+    ...item.by.map((line) => `<p>${escapeHtml(line)}</p>`),
     '</body>',
     '</html>',
     '',

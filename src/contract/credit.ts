@@ -115,6 +115,18 @@ function decode(part: string): string {
   }
 }
 
+/** "danielmiessler/Fabric on GitHub", or the site's name: where a source is. Null: no address. */
+export function sourceLabel(sourceUrl: string | undefined): string | null {
+  const source = creditSource(sourceUrl)
+  return source && (source.repo ? `${source.repo} on ${source.site}` : source.site)
+}
+
+/** "Originally by @danielmiessler · danielmiessler/Fabric on GitHub · MIT licence": the byline on its page. */
+export function creditByline({ authors, sourceUrl, license }: Credit): string {
+  const parts = [`Originally by ${authorList(authors)}`, sourceLabel(sourceUrl), license && licenseLabel(license)]
+  return parts.filter(Boolean).join(' · ')
+}
+
 /** "Originally by @danielmiessler in danielmiessler/Fabric on GitHub, MIT licence": the whole credit as one sentence. */
 export function creditSentence(credit: Credit): string {
   const source = creditSource(credit.sourceUrl)

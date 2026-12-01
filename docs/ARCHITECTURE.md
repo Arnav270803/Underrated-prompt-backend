@@ -392,7 +392,7 @@ There is one photo per creator. `DELETE /api/me/avatar` goes back to the mark. A
 
 **A credit** says who made a prompt or a skill, when that isn't whoever posted it. It is a few nullable columns on both tables (migration 0007): the authors (a name or account each, with a link if there is one), the exact source (on GitHub: the file at one commit), the licence (its SPDX name) and where its text is, what differs from the source, and the notice the licence asks to be kept with a copy (copyright line, permission text, NOTICE file). `src/contract/credit.ts` puts it into words, the same on cards, pages and link previews: "Originally by @danielmiessler in danielmiessler/Fabric on GitHub, MIT licence".
 
-- On its page a **credit box** takes the place of the creator's pass: that sentence, with each author, the exact source and the licence as links; the file and the commit; the notice in full, one click away; and "Posted by". A card names the original author instead of the poster. The search finds authors and repositories.
+- Under the title of its page is a **byline** in place of the creator's: "Originally by @danielmiessler · danielmiessler/Fabric on GitHub · MIT licence", with each author, the exact source and the licence as links; then, smaller, the file and the commit, "Posted by", and the notice in full, one click away. Its link preview has the same words. A card names the original author instead of the poster. The search finds authors and repositories.
 - Whoever posted it stays its `author`. Their totals are of everything they posted; what they "make" and their badges are of their own work only (`CreatorItem.credited`).
 - Cards carry the authors, the source and the licence. The rest is only in the page's own file.
 
@@ -495,7 +495,7 @@ Rules it follows:
 | `data/stats/site.json` | `{ visitors, live }`: unique visitors ever, and browsers on the site now |
 | `data/u/<handle>.json` | a creator's profile, totals, what they make, badges, cards, and the skills they posted |
 | `data/search/index.json` | every card, for search and Saved |
-| `og/<id>.html` | link-preview page of a prompt or a skill: title, description, its first result image (all user text escaped) |
+| `og/<id>.html` | link-preview page of a prompt or a skill: title, description, its first result image, and the head of its page (title, what it does, byline) as its body (all user text escaped) |
 | `sitemap.xml` | every prompt, skill and creator page |
 | `img/<itemId>/<imageId>.webp` and `-t.webp` | images of published prompts and skills, full and card size, cached for a year (a changed image has a new name) |
 | `img/avatars/<folder>/<name>.webp` | creators' photos, 256 × 256, cached an hour by the CDN (a day by browsers) |
@@ -630,8 +630,18 @@ Numbered SQL files in `migrations/`, applied in order by a small runner (`src/db
 
 - About 165 KB of gzipped JS on the landing route (measured on the first build; React 19 alone is ~68 KB). Libraries ship as separate long-cached files, and `admin`, `share`, `search` and the animation features load only when needed.
 - Largest Contentful Paint under 2 s on a mid-range phone over 4G.
-- One font file at most (or the system font stack), and an SVG favicon.
+- One font file (Inter), and 14 KB more on the detail pages alone (their serif); an SVG favicon.
 - Example images are WebP made in the browser in two sizes (card and full); grids load the card size, as it comes into view, in a box whose shape is fixed. A creator's photo is one 256 × 256 file made in the browser, or a mark generated from the handle; Google profile photos are never used ([§4.8](#48-the-creator-pass-and-photos)).
+
+**Detail pages** (2026-12-02): a prompt's and a skill's page are set as an article (`src/components/detail/` in the frontend): a line of meta, a large serif title, what it does, the byline (§4.9), a rail with the numbers and what can be done with it between two thin rules, and the sections under serif headings. No boxes. The serif is Instrument Serif, self-hosted (Latin, 14 KB, OFL; two characters changed: `brand/make-serif.py`), asked for with the page's own code, and swapped in: until then a system serif scaled to the same width stands in, so nothing is set anew. A creator's own prompt has their pass further down, before "More from".
+
+**Loading** (2026-12-02): quick things show nothing.
+
+- *Before the app:* a loading screen in `index.html` (inline CSS and outlines, 5 KB; no script, nothing to fetch): the site's name in the serif, lit from the left, over a thin line. It stays hidden for its first 360 ms, so a fast or cached load never sees it. It lets every click through, and the app takes it away as soon as its shell is there (`src/lib/boot.ts`), 6 s after it started at the latest.
+- *A page whose code is still loading:* on the first page that is opened, its own skeleton in the shell that is there already; from one page to another, the page before stays.
+- *What a page reads:* skeletons with the lines of the real thing in their places (`src/components/skeletons.tsx`, `detail/skeleton.tsx`).
+- *Either, for more than 200 ms:* a thin line across the top (`TopProgress.tsx`). What was shown stays long enough not to flash (`src/lib/delayed.ts`).
+- *Less motion asked for:* none of it moves.
 
 **In the browser only: the prompt finder, Your taste and Show stats** (2026-11-29). None sends anything or needs sign-in: no endpoint, no table, no new file.
 
@@ -731,7 +741,7 @@ Check the default managed rules before launch. Submit a test prompt containing S
 | Somebody deletes what isn't theirs | The server compares the signed-in account with whoever posted it, in the transaction that deletes it; nothing the browser says counts. Every deletion by an admin is in `admin_log` (§4.12). |
 | Someone uploads an offensive photo, or something that isn't a photo | Signed-in creators only, rate-limited, one per creator; the server checks the bytes (a whole, still 256 × 256 WebP or JPEG, 60 KB at most) and stores exactly those; served as an image with `nosniff`. The admin sees every photo newest first and takes one down in two clicks, CDN included (§4.8). |
 | An example image is something else (a script, an animation, a huge picture), hides something (a location, a file behind it), or is swapped after the review | The server goes by the bytes: a whole, still WebP or JPEG within the limits, and nothing but the picture is kept, under a name no upload form can write to. Not public until the approval; the reviewer sees all of them. Served as an image with `nosniff` (§4.11). |
-| A shared skill makes agents or people do harm | Every skill is reviewed: the queue shows its whole text and its command, with a reminder of what both do. Invisible characters are left out of what is stored, so there is nothing a reviewer can't see. It can't be edited after the approval; the admin takes it down with one action. Its page says to read it before installing it (§4.10). |
+| A shared skill makes agents or people do harm | Every skill is reviewed: the queue shows its whole text and its command, with a reminder of what both do. Invisible characters are left out of what is stored, so there is nothing a reviewer can't see. It can't be edited after the approval; the admin takes it down, or deletes it, with one action. Its page says to read it before installing it (§4.10). |
 | XSS through prompt text, profiles or link previews | Plain-text rendering, React's escaping, CSP. |
 | Personal data ends up in public files | Allowlist serializer; email lives only in the private `users` table. |
 | Comment spam (when comments arrive) | Rate limits, 1,000-character cap, non-clickable links, report, delete and ban. |
