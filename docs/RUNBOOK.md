@@ -12,6 +12,7 @@ How to deploy and run the backend in AWS. Everything here happens in `us-east-1`
 - [A domain of your own](#a-domain-of-your-own)
 - [Making someone an admin](#making-someone-an-admin)
 - [Creators' photos](#creators-photos)
+- [Example images](#example-images)
 - [Importing Admin choice content](#importing-admin-choice-content)
 - [Alarms and what to do](#alarms-and-what-to-do)
 - [Kill switch](#kill-switch)
@@ -211,6 +212,51 @@ SELECT 'author', id::text, jsonb_build_object('oldHandle', handle, 'cards', true
 
 ---
 
+## Example images
+
+Prompts and skills have up to 4 images each (docs/ARCHITECTURE.md §4.11). Those that creators send come with their submission and are reviewed with it. What is published already, whoever posted it, gets and changes its images here.
+
+**On the site** (admins): **Images** on the page of a prompt or a skill, or under **Admin → Admin choice**: search for it, or tick *Without images*. Add, replace, reorder, describe and remove, then *Save images*; the first one is the cover. The page shows them at once, the rest of the site within a minute or two. If somebody else changed them while the editor was open, it says so and changes nothing.
+
+**From the command line**, for many at once:
+
+```sh
+npm run images -- list --aws                                       # everything published: ID, how many images, title (★ Admin choice)
+npm run images -- list --aws --missing --kind skill                # the skills without any
+npm run images -- show --aws --id k7Qp2xRm4T                       # one item's images, with their IDs
+
+npm run images -- add --aws --id k7Qp2xRm4T --file a.png --alt "A coast at dawn" --file b.jpg
+npm run images -- set --aws --id k7Qp2xRm4T --file c.png           # these and no others
+npm run images -- replace --aws --id k7Qp2xRm4T --image Wq3xTz81Lm --file d.png
+npm run images -- order --aws --id k7Qp2xRm4T --image Wq3xTz81Lm   # that one first (the cover)
+npm run images -- alt --aws --id k7Qp2xRm4T --image Wq3xTz81Lm --alt "A coast at dusk"
+npm run images -- remove --aws --id k7Qp2xRm4T --image Wq3xTz81Lm  # or --all
+
+npm run images -- bulk --aws --dir ../images --dry-run             # looks at every file and item, changes nothing
+npm run images -- bulk --aws --dir ../images
+npm run images -- bulk --aws --manifest ../images/images.json --set
+```
+
+- **Where:** `--aws` is production (`--stage` for another one). It uses the AWS CLI profile `underrated` and only the account in `.deploy` (see *Before the first deploy*), checks that migration 0008 is applied, finds the `api` Lambda in the app stack and invokes it directly; no password, token or sign-in is involved. The profile needs `lambda:InvokeFunction` on it and on the `migrate` Lambda, `cloudformation:DescribeStacks` and `ListStackResources`, and `sts:GetCallerIdentity`. It asks before it changes anything; `--yes` skips the question. Without `--aws` it is the local database (stop `npm run dev` first), or a running `npm run dev` with `--server http://localhost:8787`.
+- **IDs** are the last 10 characters of an address; a whole address works too. For the Admin choice items they're in `scripts/admin-choice-import-manifest.md` as well.
+- **Files:** JPEG, PNG, WebP or AVIF, 25 MB at most, not animated. Both sizes are made here (WebP, 1600 and 640 px, turned the right way up, without EXIF); the originals go nowhere. The server checks what it gets as it checks every upload.
+- **`--dir`:** a folder per item, whose name is its ID or ends with it (`k7Qp2xRm4T/`, `coast-k7Qp2xRm4T/`), or files named by it (`k7Qp2xRm4T.png`, `k7Qp2xRm4T-2.png`). In the order of their names; `1.txt` beside `1.png` says what the picture shows.
+- **`--manifest`:** `{ "items": [{ "id": "k7Qp2xRm4T", "images": [{ "file": "a.png", "alt": "A coast at dawn", "role": "result" }] }] }`. Paths are relative to the manifest; `"a.png"` alone will do; `role` is `result` (the default) or `input` (prompts: one of each makes the before/after slider).
+- `bulk` adds; with `--set` an item has these images and no others. An item that would have more than 4 is refused and stays as it was, and so is one whose images were changed in the meantime; the others go on.
+- **Running it again is safe**, also after a failure halfway: a file an item has already (known by its SHA-256) isn't added twice. A description given with it counts.
+
+By hand, if neither works (CloudShell, see [Running SQL by hand](#running-sql-by-hand)): to take an image down, delete its row; the publisher removes its files.
+
+```sql
+SELECT id, position, role, alt, published_at FROM skill_images WHERE skill_id = '<id>' ORDER BY position;   -- prompt_images, prompt_id
+WITH gone AS (DELETE FROM skill_images WHERE id = '<image id>' RETURNING skill_id)
+INSERT INTO outbox (kind, ref) SELECT 'skill', skill_id FROM gone;    -- for a prompt: 'publish', prompt_id
+```
+
+(Its private copy stays in the uploads bucket, under `uploads/items/<id>/`.)
+
+---
+
 ## Importing Admin choice content
 
 Posts the prompts and skills in `scripts/admin-choice/catalogs` as `@underrated`, credited and marked as Admin choice (docs/ARCHITECTURE.md §4.9). Each text comes from GitHub at a pinned commit, so the machine needs the internet; nothing is kept but the manifest.
@@ -290,6 +336,7 @@ SELECT prompt_id, impressions, used, impressions + 50 * used AS points, likes, c
   FROM prompt_stats ORDER BY points DESC LIMIT 20;
 SELECT s.name, t.impressions, t.used FROM skills s JOIN skill_stats t ON t.skill_id = s.id
   ORDER BY t.impressions + 50 * t.used DESC LIMIT 20;
+SELECT name, status, updated_at FROM skills WHERE status = 'pending' ORDER BY updated_at;    -- skills waiting for review
 SELECT title, credit_authors, credit_license, admin_choice FROM prompts WHERE import_key IS NOT NULL LIMIT 20;
                                      -- what the import posted (skills: name instead of title)
 SELECT unique_visitors, live, updated_at FROM site_stats;  -- what the header shows (data/stats/site.json): unique
@@ -358,6 +405,7 @@ npm run dev -- --reset   # start from an empty database
 npm run check            # typecheck, lint, all tests (PGlite)
 npm run smoke            # end-to-end over HTTP against the dev server
 npm run import:admin-choice -- --server http://localhost:8787    # the Admin choice prompts and skills, into the dev server
+npm run images -- list --server http://localhost:8787            # example images, in the dev server
 ```
 
 The frontend's dev server proxies to it; sign in with the dev sign-in (any email; tick "admin" to review). To try it the way AWS does it, start the backend with `ADMIN_EMAILS=you@example.com`: then only that email is an admin and the tick box does nothing.

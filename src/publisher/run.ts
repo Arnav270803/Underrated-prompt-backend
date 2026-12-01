@@ -3,7 +3,8 @@
  *
  *   every run     add up the tallies → the two stats files; apply content changes from the outbox
  *   every 5 min   rankings: feeds, trending and the list of skills (also straight after any content change)
- *   hourly        creators' totals and badges, a 24th of the "More like this" lists, the sitemap, clean-up
+ *   hourly        creators' totals and badges, a 24th of the "More like this" lists, the sitemap, clean-up, and a check
+ *                 that the images of everything live are out
  *   daily         like counters and the Visitors total re-checked against their tables, yesterday's "already counted"
  *                 marks cleared, the digest
  *   weekly        every prompt and skill page rebuilt (in batches across runs), then files that shouldn't exist deleted
@@ -11,7 +12,7 @@
  * Outbox events are deleted only after their files are written, so a run that fails halfway is redone by the
  * next one. Every file is a pure function of the database, and unchanged files are never rewritten.
  */
-import { FEED_SCOPES, SORT_KEYS, TREND_WINDOWS } from '../contract/catalog'
+import { FEED_SCOPES, type ItemKind, SORT_KEYS, TREND_WINDOWS } from '../contract/catalog'
 import { summarizeCreator } from '../contract/creator'
 import { FILE_PATHS } from '../contract/files'
 import { FEED_LIMITS } from '../contract/limits'
@@ -25,7 +26,7 @@ import { points, sortIds, windowOrder } from '../core/ranking'
 import { RelatedIndex } from '../core/related'
 import { addMs, DAY, HOUR, MINUTE, SECOND, utcDay, utcHour } from '../core/time'
 import { loadCards, loadCardsByAuthors } from '../db/sql/cards'
-import { imagesForPrompts, markImagesPublished } from '../db/sql/images'
+import { deleteImageRows, imagesOf, liveImageRefs, markImagesPublished } from '../db/sql/images'
 import { getPrompt, markPromptLive } from '../db/sql/prompts'
 import {
   allPromptStats,
@@ -35,7 +36,6 @@ import {
   creatorIdsWithPublished,
   creatorsById,
   deleteHourlyBefore,
-  deleteImageRows,
   deleteOutboxEvents,
   deleteSeenBefore,
   getRelated,
@@ -46,7 +46,6 @@ import {
   publishedAvatarRefs,
   publishedIdsAfter,
   publishedIdsByAuthor,
-  publishedImageRefs,
   publishedPromptIds,
   rankInputs,
   readOutbox,
@@ -73,7 +72,15 @@ import {
 import { acquireLease, getState, releaseLease, setState } from '../db/sql/state'
 import { countPublishedByAuthor, findUserByHandle, markAvatarLive } from '../db/sql/users'
 import type { Deps } from '../services/types'
-import { toCard, toCreatorItem, toDetail, toProfile, toSkillCard, toSkillDetail } from '../services/views'
+import {
+  publicImageKeys,
+  toCard,
+  toCreatorItem,
+  toDetail,
+  toProfile,
+  toSkillCard,
+  toSkillDetail,
+} from '../services/views'
 import { CACHE } from '../storage'
 import { ogPage, sitemap, skillOgPage } from './pages'
 import { FileWriter, type WriteStats } from './writer'
@@ -165,6 +172,8 @@ class Run {
   readonly skillDocs = new Set<string>()
   readonly creators = new Set<string>()
   readonly oldHandles = new Set<string>()
+  /** Images that aren't their item's any more, by item: they go once no page shows them. */
+  readonly oldImages = new Map<string, string[]>()
   lists = false
   skills = false
   search = false
@@ -257,6 +266,7 @@ class Run {
     await this.step('creators', () => this.writeCreators())
     if (this.search) await this.step('search', () => this.writeSearch())
     if (this.sitemap) await this.step('sitemap', () => this.writeSitemap())
+    await this.step('images', () => this.deleteOldImages())
     if (this.sweep) await this.step('sweep', () => this.sweepOrphans())
     await this.step('flush', () => this.writer.flush())
 
@@ -328,36 +338,13 @@ class Run {
 
   /**
    * An approval: copy the images out, then mark the prompt live so lists can show it. (Or a change to a live one: the
-   * admin's flag or its credit. Then every page that shows its card is rewritten as well.)
+   * admin's flag, its credit or its images. Then every page that shows its card is rewritten as well.)
    */
   async publish(promptId: string) {
     const prompt = await getPrompt(this.db, promptId)
     if (prompt?.status !== 'published') return // removed again before this run got to it
     if (prompt.live_at) for (const id of await promptsReferencing(this.db, [promptId])) this.docs.add(id)
-    const images = await imagesForPrompts(this.db, [promptId])
-    const copied: string[] = []
-    const missing: string[] = []
-    for (const image of images) {
-      const [full, thumb] = await Promise.all([
-        this.storage.headPrivate(image.full_key),
-        this.storage.headPrivate(image.thumb_key),
-      ])
-      if (!full || !thumb) {
-        missing.push(image.id)
-        continue
-      }
-      const { contentType, extension } = IMAGE_FORMATS[image.format]
-      const ext = extension as 'webp' | 'jpg'
-      await this.writer.image(image.full_key, FILE_PATHS.image(promptId, image.id, 'full', ext), contentType)
-      await this.writer.image(image.thumb_key, FILE_PATHS.image(promptId, image.id, 'thumb', ext), contentType)
-      copied.push(image.id)
-    }
-    if (missing.length) {
-      // Can't happen in normal use (attached uploads are never cleaned up); published without them.
-      this.deps.log.error('Image files missing at publish; published without them', { promptId, images: missing })
-      await deleteImageRows(this.db, missing)
-    }
-    await markImagesPublished(this.db, copied, this.now)
+    await this.syncImages('prompt', promptId)
     // Their first prompt out brings their picture along.
     await this.syncAvatar(prompt.author_id)
     await markPromptLive(this.db, promptId, this.now)
@@ -370,14 +357,7 @@ class Run {
   /** A removal: delete its page, preview and images, and fix every list and page that showed it. */
   async unpublish(promptId: string) {
     const prompt = await getPrompt(this.db, promptId)
-    const imageKeys = new Set(this.writer.keys().filter((key) => key.startsWith(`img/${promptId}/`)))
-    for (const image of await imagesForPrompts(this.db, [promptId])) {
-      const ext = IMAGE_FORMATS[image.format].extension as 'webp' | 'jpg'
-      imageKeys.add(FILE_PATHS.image(promptId, image.id, 'full', ext))
-      imageKeys.add(FILE_PATHS.image(promptId, image.id, 'thumb', ext))
-    }
-    for (const key of imageKeys) await this.writer.delete(key)
-    this.writer.invalidate(`/img/${promptId}/*`)
+    await this.removeImages('prompt', promptId)
     await this.writer.delete(FILE_PATHS.prompt(promptId), { invalidate: true })
     await this.writer.delete(FILE_PATHS.og(promptId), { invalidate: true })
     if (prompt) this.creators.add(prompt.author_id)
@@ -386,10 +366,11 @@ class Run {
     await this.refreshRelated(await promptsReferencing(this.db, [promptId]))
   }
 
-  /** A skill that is published or was changed: its page, then it is live and the list shows it. */
+  /** A skill that is published or was changed: its images, then it is live, and its page and the list show it. */
   async publishSkill(skillId: string) {
     const skill = await getSkill(this.db, skillId)
     if (skill?.status !== 'published') return
+    await this.syncImages('skill', skillId)
     await this.syncAvatar(skill.author_id)
     await markSkillLive(this.db, skillId, this.now)
     this.skillDocs.add(skillId)
@@ -397,13 +378,77 @@ class Run {
     this.skills = this.sitemap = true
   }
 
-  /** A skill taken down: its page and preview go, and every list that showed it is rewritten. */
+  /** A skill taken down: its page, preview and images go, and every list that showed it is rewritten. */
   async unpublishSkill(skillId: string) {
     const skill = await getSkill(this.db, skillId)
+    await this.removeImages('skill', skillId)
     await this.writer.delete(FILE_PATHS.skill(skillId), { invalidate: true })
     await this.writer.delete(FILE_PATHS.og(skillId), { invalidate: true })
     if (skill) this.creators.add(skill.author_id)
     this.skills = this.sitemap = true
+  }
+
+  /**
+   * Puts an item's images on the site, before anything that shows them is written (cards and pages only have those that
+   * are out). Whatever else is in its folder was removed or replaced, and goes once the pages are written without it.
+   */
+  async syncImages(kind: ItemKind, itemId: string) {
+    const shown = new Set<string>()
+    const copied: string[] = []
+    const missing: string[] = []
+    for (const image of await imagesOf(this.db, kind, [itemId])) {
+      const keys = publicImageKeys(itemId, image)
+      if (!this.isOut(keys)) {
+        const [full, thumb] = await Promise.all([
+          this.storage.headPrivate(image.full_key),
+          this.storage.headPrivate(image.thumb_key),
+        ])
+        if (!full || !thumb) {
+          missing.push(image.id)
+          continue
+        }
+        const { contentType } = IMAGE_FORMATS[image.format]
+        await this.writer.image(image.full_key, keys.full, contentType)
+        await this.writer.image(image.thumb_key, keys.thumb, contentType)
+      }
+      shown.add(keys.full).add(keys.thumb)
+      if (!image.published_at) copied.push(image.id)
+    }
+    if (missing.length) {
+      // Can't happen in normal use (the files are there before the row is); published without them.
+      this.deps.log.error('Image files missing at publish; published without them', { kind, itemId, images: missing })
+      await deleteImageRows(this.db, kind, missing)
+    }
+    await markImagesPublished(this.db, kind, copied, this.now)
+    const folder = FILE_PATHS.imageFolder(itemId)
+    this.oldImages.set(
+      itemId,
+      this.writer.keys().filter((key) => key.startsWith(folder) && !shown.has(key)),
+    )
+  }
+
+  isOut(keys: { full: string; thumb: string }): boolean {
+    return this.writer.has(keys.full) && this.writer.has(keys.thumb)
+  }
+
+  /** Images that were removed or replaced. Only the admin does that to something live, so the CDN is told each time. */
+  async deleteOldImages() {
+    for (const [itemId, keys] of this.oldImages) {
+      for (const key of keys) await this.writer.delete(key)
+      if (keys.length) this.writer.invalidate(`/${FILE_PATHS.imageFolder(itemId)}*`)
+    }
+  }
+
+  /** Every image of something that is taken down. */
+  async removeImages(kind: ItemKind, itemId: string) {
+    const folder = FILE_PATHS.imageFolder(itemId)
+    const keys = new Set(this.writer.keys().filter((key) => key.startsWith(folder)))
+    for (const image of await imagesOf(this.db, kind, [itemId])) {
+      const { full, thumb } = publicImageKeys(itemId, image)
+      keys.add(full).add(thumb)
+    }
+    for (const key of keys) await this.writer.delete(key)
+    if (keys.size) this.writer.invalidate(`/${folder}*`)
   }
 
   /** A profile edit: the creator's page, and if the name, handle or picture changed, every card of theirs. */
@@ -508,6 +553,14 @@ class Run {
     const slice = now.getUTCHours() % PUBLISHER.relatedSlices
     await this.refreshRelated(ids.filter((_, i) => i % PUBLISHER.relatedSlices === slice))
     this.sitemap = true
+
+    // Everything live has its images out. (Not so if its change was applied by a publisher from before skills had images,
+    // or if one of those swept them away: a deploy that was rolled back.)
+    const lost = new Map<string, ItemKind>()
+    for (const image of await liveImageRefs(db)) {
+      if (!image.published || !this.isOut(publicImageKeys(image.item_id, image))) lost.set(image.item_id, image.kind)
+    }
+    for (const [id, kind] of lost) await (kind === 'prompt' ? this.publish(id) : this.publishSkill(id))
 
     await deleteExpiredCounters(db, now)
     await deleteHourlyBefore(db, addMs(now, -PUBLISHER.hourlyStatsKeepDays * DAY))
@@ -719,10 +772,10 @@ class Run {
       expected.add(FILE_PATHS.prompt(id))
       expected.add(FILE_PATHS.og(id))
     }
-    for (const image of await publishedImageRefs(this.db)) {
-      const ext = IMAGE_FORMATS[image.format].extension as 'webp' | 'jpg'
-      expected.add(FILE_PATHS.image(image.prompt_id, image.id, 'full', ext))
-      expected.add(FILE_PATHS.image(image.prompt_id, image.id, 'thumb', ext))
+    for (const image of await liveImageRefs(this.db)) {
+      if (!image.published) continue
+      const { full, thumb } = publicImageKeys(image.item_id, image)
+      expected.add(full).add(thumb)
     }
     for (const creator of (await sitemapEntries(this.db)).creators) expected.add(FILE_PATHS.creator(creator.handle))
     for (const user of await publishedAvatarRefs(this.db)) {

@@ -110,8 +110,11 @@ export const FILE_PATHS = {
   /** A prompt's link-preview page, or a skill's: IDs are never shared. */
   og: (id: string) => `og/${id}.html`,
   sitemap: 'sitemap.xml',
-  image: (promptId: string, imageId: string, size: 'full' | 'thumb', extension: 'webp' | 'jpg' = 'webp') =>
-    `img/${promptId}/${imageId}${size === 'thumb' ? '-t' : ''}.${extension}`,
+  /** An image of a prompt, or of a skill: IDs are never shared. */
+  image: (itemId: string, imageId: string, size: 'full' | 'thumb', extension: 'webp' | 'jpg' = 'webp') =>
+    `img/${itemId}/${imageId}${size === 'thumb' ? '-t' : ''}.${extension}`,
+  /** The folder with an item's images: those the site shows, and no others. */
+  imageFolder: (itemId: string) => `img/${itemId}/`,
   /** A creator's picture. A new picture gets a new name; the folder stays theirs. */
   avatar: (folder: string, file: string) => `img/avatars/${folder}/${file}`,
   /** The folder with a creator's picture in it: the one the site shows, and no other. */

@@ -8,11 +8,12 @@
  *
  * It reads the public files (the skills' too), registers a browser, reports an impression and a use (which must not
  * count), likes and copies, checks the picture upload and the admin API refuse anonymous callers, then signs in,
- * creates a profile, uploads an image, submits a prompt, checks it stays off every public file and that the creator
- * can't use the admin API, approves it, waits for the publisher, checks it's live everywhere, likes it, checks the
- * counter, makes it an Admin choice with a credit, and finally removes it again. A second prompt is rejected without a reason and deleted by its creator. Along the way the creator
- * sends a picture: locally it goes all the way onto the site and off again; on a deployed site it stops at the upload,
- * so it never touches the real picture of whoever's token it runs with.
+ * creates a profile, uploads images (one that isn't an image is refused, and so is a fifth), submits a prompt, checks it
+ * stays off every public file and that the creator can't use the admin API, approves it, waits for the publisher, checks
+ * it's live everywhere, likes it, checks the counter, makes it an Admin choice with a credit, changes its images, and
+ * finally removes it again. A skill goes the same way. A second prompt is rejected without a reason and deleted by its
+ * creator. Along the way the creator sends a picture: locally it goes all the way onto the site and off again; on a
+ * deployed site it stops at the upload, so it never touches the real picture of whoever's token it runs with.
  *
  * Its browser says it's the smoke test (TEST_CLIENT_TOKEN in its user agent): the server registers it, so the like
  * and copy routes can be tried, but never counts it as a visitor, as live, or in a prompt's impressions, uses and
@@ -20,7 +21,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { AVATAR_LIMITS } from '../src/contract/limits'
+import { AVATAR_LIMITS, CONTENT_LIMITS, IMAGE_LIMITS } from '../src/contract/limits'
 import { VISITOR_COOKIE } from '../src/contract/visitor'
 import { TEST_CLIENT_TOKEN } from '../src/core/ip'
 import { webpBytes } from '../test/helpers/images'
@@ -285,6 +286,13 @@ for (const [method, path] of [
   ['PATCH', '/api/admin/prompts/ZZZZZZZZZZ'],
   ['PATCH', '/api/admin/skills/ZZZZZZZZZZ'],
   ['POST', '/api/admin/skills/ZZZZZZZZZZ/remove'],
+  ['POST', '/api/skills'],
+  ['GET', '/api/me/skills'],
+  ['POST', '/api/admin/skills/ZZZZZZZZZZ/approve'],
+  ['POST', '/api/admin/uploads'],
+  ['GET', '/api/admin/prompts/ZZZZZZZZZZ/images'],
+  ['PUT', '/api/admin/prompts/ZZZZZZZZZZ/images'],
+  ['PUT', '/api/admin/skills/ZZZZZZZZZZ/images'],
 ] as const) {
   const res = await call(method, path)
   check(res.status === 401, `${method} ${path} refused when signed out`, res.status)
@@ -324,29 +332,54 @@ if (!creator || !admin) {
     check(sent(status), 'picture uploaded', status)
   }
 
-  const slot = await call('POST', '/api/uploads', { token: creator })
-  check(slot.status === 201, 'upload slot', slot.json)
   const image = new Uint8Array(
     await readFile(new URL('../src/dev/seed/images/cinematic-portrait.webp', import.meta.url)),
   )
-  for (const size of ['full', 'thumb'] as const) {
-    const status = await post(slot.json[size], image)
-    check(sent(status), `upload ${size} image`, status)
+  /** An image, through the forms of an upload slot. */
+  const upload = async (token: string, path = '/api/uploads', full = image): Promise<string> => {
+    const slot = await call('POST', path, { token })
+    if (!check(slot.status === 201, `upload slot (${path})`, slot.json)) return ''
+    for (const [size, bytes] of [
+      ['full', full],
+      ['thumb', image],
+    ] as const) {
+      const status = await post(slot.json[size], bytes)
+      if (!sent(status)) check(false, `upload ${size} image`, status)
+    }
+    return slot.json.uploadId
   }
+  const form1 = await call('POST', '/api/uploads', { token: creator })
+  const tooLarge = await post(form1.json.full, new Uint8Array(IMAGE_LIMITS.full.maxBytes + 1))
+  check(tooLarge >= 400, 'an image over the size limit is refused by the form', tooLarge)
+  const asHtml = { ...form1.json.full, fields: { ...form1.json.full.fields, 'Content-Type': 'text/html' } }
+  const otherType = await post(asHtml, image)
+  check(otherType >= 400, 'another type than the one announced is refused by the form', otherType)
 
-  const submitted = await call('POST', '/api/prompts', {
-    token: creator,
-    body: {
-      title: `Smoke test prompt ${new Date().toISOString()}`,
-      body: `Smoke test ${randomUUID()}: describe {{thing}} in exactly three vivid sentences for a curious reader.`,
-      type: 'writing',
-      whatItDoes: 'Checks that the whole publishing pipeline works.',
-      tools: ['ChatGPT'],
-      tags: ['smoke-test'],
-      images: [{ uploadId: slot.json.uploadId, role: 'result', alt: 'smoke test image' }],
-    },
-  })
+  const uploaded: string[] = []
+  for (let i = 0; i <= CONTENT_LIMITS.images; i++) uploaded.push(await upload(creator))
+  check(uploaded.every(Boolean), `${uploaded.length} images uploaded`)
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Uint8Array(500)])
+  const spoofed = await upload(creator, '/api/uploads', png)
+  const submit = (uploadIds: string[]) =>
+    call('POST', '/api/prompts', {
+      token: creator,
+      body: {
+        title: `Smoke test prompt ${new Date().toISOString()}`,
+        body: `Smoke test ${randomUUID()}: describe {{thing}} in exactly three vivid sentences for a curious reader.`,
+        type: 'writing',
+        whatItDoes: 'Checks that the whole publishing pipeline works.',
+        tools: ['ChatGPT'],
+        tags: ['smoke-test'],
+        images: uploadIds.map((uploadId, i) => ({ uploadId, role: 'result', alt: `smoke test image ${i + 1}` })),
+      },
+    })
+  const five = await submit(uploaded)
+  check(five.status === 400 && Boolean(five.json?.error?.fields?.images), 'a fifth image is refused', five)
+  const fake = await submit([spoofed])
+  check(fake.status === 400 && Boolean(fake.json?.error?.fields?.images), 'a file that is no image is refused', fake)
+  const submitted = await submit(uploaded.slice(0, CONTENT_LIMITS.images))
   check(submitted.status === 201 && submitted.json?.status === 'pending', 'prompt submitted', submitted.json)
+  check(submitted.json?.images?.length === CONTENT_LIMITS.images, 'with four images', submitted.json?.images?.length)
   const id = submitted.json?.id as string
 
   // Waiting for review: on no public file, even after a publisher run.
@@ -370,10 +403,13 @@ if (!creator || !admin) {
   )
   check((await call('POST', `/api/admin/prompts/${id}/approve`, { token: admin })).status === 200, 'approved')
 
+  type Shown = { id: string; url: string; thumbUrl: string }
   const live = await waitFor('published', async () => await file(`data/p/${id}.json`), local ? 30 : 180)
   if (check(Boolean(live), 'prompt page published')) {
-    const imageUrl = live.prompt.images[0]?.url
-    check(Boolean(imageUrl) && (await fetch(`${base}${imageUrl}`)).ok, 'image is public', imageUrl)
+    const shownImages = live.prompt.images as Shown[]
+    const urls = shownImages.flatMap(({ url, thumbUrl }) => [url, thumbUrl])
+    const public_ = await Promise.all(urls.map(async (url) => (await fetch(`${base}${url}`)).ok))
+    check(urls.length === 2 * CONTENT_LIMITS.images && public_.every(Boolean), 'its images are public', urls)
     const inFeed = await waitFor(
       'in the New feed',
       async () => (await file('data/feed/new/all/1.json'))?.items?.some((c: { id: string }) => c.id === id),
@@ -421,6 +457,36 @@ if (!creator || !admin) {
     const found = await call('GET', `/api/admin/choice?q=${id}`, { token: admin })
     check(found.json?.items?.[0]?.id === id, 'the admin finds it by its ID', found)
 
+    // The admin changes its images: the last one first, a new one in the place of the first, one less in all.
+    const imagesPath = `/api/admin/prompts/${id}/images`
+    const asCreatorImages = await call('PUT', imagesPath, { token: creator, body: { images: [] } })
+    check(
+      asCreatorImages.status === 403,
+      "a creator can't change the images of what is published",
+      asCreatorImages.status,
+    )
+    const fresh = await upload(admin, '/api/admin/uploads')
+    const [firstImage, , third, last] = shownImages
+    const images = [{ imageId: last!.id, alt: 'now first' }, { uploadId: fresh, alt: 'new' }, { imageId: third!.id }]
+    const before = shownImages.map((one) => one.id)
+    const changed = await call('PUT', imagesPath, { token: admin, body: { images, before } })
+    check(changed.status === 200 && changed.json?.images?.length === 3, 'the admin changed its images', changed)
+    const stale = await call('PUT', imagesPath, { token: admin, body: { images: [], before } })
+    check(stale.status === 409, 'a change that is based on the images before is refused', stale.status)
+    const shownAgain = await waitFor(
+      'its images changed on the site',
+      async () => {
+        const now = (await file(`data/p/${id}.json`))?.prompt?.images as Shown[] | undefined
+        return now?.length === 3 && now[0]!.id === last!.id ? now : null
+      },
+      local ? 30 : 180,
+    )
+    if (check(Boolean(shownAgain), 'its images changed on the site')) {
+      const added = `${base}${shownAgain![1]!.url}`
+      check((await fetch(added)).ok, 'the new image is public', added)
+      if (local) check(!(await fetch(`${base}${firstImage!.url}`)).ok, 'the replaced one is gone', firstImage!.url)
+    }
+
     // Their picture, onto the site and off it again (locally: on a deployed site it would be somebody's real one).
     if (local) {
       const handle = live.prompt.author.handle as string
@@ -444,6 +510,73 @@ if (!creator || !admin) {
   check(removed.status === 200, 'removed again')
   const gone = await waitFor('page deleted', async () => !(await file(`data/p/${id}.json`)), local ? 30 : 180)
   check(Boolean(gone), 'prompt page deleted')
+
+  // A skill, with two images: the same way.
+  const skillBody = {
+    name: `smoke-test-${Date.now().toString(36)}`,
+    type: 'coding',
+    whatItDoes: 'Checks that skills can be shared, reviewed and published.',
+    body: `---\nname: smoke-test\n---\n\n# Smoke test ${randomUUID()}\n\nDo nothing, and say so.\n`,
+    command: 'npx skills add example/smoke-test',
+  }
+  const two = [await upload(creator), await upload(creator)]
+  const sharedSkill = await call('POST', '/api/skills', {
+    token: creator,
+    body: { ...skillBody, images: two.map((uploadId) => ({ uploadId, alt: 'smoke test' })) },
+  })
+  check(sharedSkill.status === 201 && sharedSkill.json?.status === 'pending', 'skill submitted', sharedSkill.json)
+  check(sharedSkill.json?.images?.length === 2, 'with two images', sharedSkill.json?.images?.length)
+  const skillId = sharedSkill.json?.id as string
+  const again = await call('POST', '/api/skills', { token: creator, body: skillBody })
+  check(again.status === 409, 'the same skill a second time is refused', again.status)
+  if (local) await call('POST', '/dev/publish')
+  check(!(await file(`data/skills/${skillId}.json`)), 'waiting skill has no public page')
+  const skillQueue = await call('GET', '/api/admin/queue', { token: admin })
+  const waiting = skillQueue.json?.skills?.find((i: { submission: { id: string } }) => i.submission.id === skillId)
+  check(waiting?.submission?.images?.length === 2, 'in the review queue, with its images', waiting)
+  const approvedSkill = await call('POST', `/api/admin/skills/${skillId}/approve`, { token: admin })
+  check(approvedSkill.status === 200, 'skill approved', approvedSkill)
+  const skillPage = await waitFor(
+    'skill published',
+    async () => (await file(`data/skills/${skillId}.json`))?.skill,
+    local ? 30 : 180,
+  )
+  if (check(Boolean(skillPage), 'skill page published')) {
+    const urls = (skillPage.images as Shown[]).flatMap(({ url, thumbUrl }) => [url, thumbUrl])
+    const ok = await Promise.all(urls.map(async (url) => (await fetch(`${base}${url}`)).ok))
+    check(urls.length === 4 && ok.every(Boolean), 'its images are public', urls)
+    const inList = await waitFor(
+      'in the list of skills',
+      async () => {
+        const card = (await file('data/skills/index.json'))?.items?.find((c: { id: string }) => c.id === skillId)
+        return card?.images?.length === 2
+      },
+      local ? 30 : 180,
+    )
+    check(Boolean(inList), 'in the list of skills, with its images')
+    const cleared = await call('PUT', `/api/admin/skills/${skillId}/images`, { token: admin, body: { images: [] } })
+    check(cleared.status === 200 && cleared.json?.images?.length === 0, 'the admin removed its images', cleared)
+    const without = await waitFor(
+      'skill without images',
+      async () => {
+        const page = (await file(`data/skills/${skillId}.json`))?.skill
+        return page && !('images' in page)
+      },
+      local ? 30 : 180,
+    )
+    check(Boolean(without), 'its page is as before it had any')
+  }
+  const removedSkill = await call('POST', `/api/admin/skills/${skillId}/remove`, {
+    token: admin,
+    body: { reason: 'Smoke test clean-up' },
+  })
+  check(removedSkill.status === 200, 'skill removed again', removedSkill)
+  const skillGone = await waitFor(
+    'skill page deleted',
+    async () => !(await file(`data/skills/${skillId}.json`)),
+    local ? 30 : 180,
+  )
+  check(Boolean(skillGone), 'skill page deleted')
 
   // Rejected without a reason (it's optional): the creator sees it, the public never does; then they delete it.
   const second = await call('POST', '/api/prompts', {

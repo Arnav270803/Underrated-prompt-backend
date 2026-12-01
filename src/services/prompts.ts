@@ -6,10 +6,10 @@ import type { MySubmissionsResponse, PromptInput, Submission } from '../contract
 import { extractVariables, normalizeForDuplicateCheck, slugify } from '../contract/text'
 import { fail, isUniqueViolation } from '../core/errors'
 import { sha256Hex } from '../core/hash'
-import { newImageId, newPromptId } from '../core/ids'
+import { newPromptId } from '../core/ids'
 import { RATE_LIMITS } from '../core/limits'
 import { endOfUtcDay, utcDay } from '../core/time'
-import { deleteImagesExcept, imagesForPrompts, insertImage, updateImageMeta } from '../db/sql/images'
+import { imagesOf } from '../db/sql/images'
 import {
   countPendingByAuthor,
   deletePrompt,
@@ -23,11 +23,10 @@ import {
 } from '../db/sql/prompts'
 import { insertOutbox, statsOfPrompts } from '../db/sql/publishing'
 import { bumpCounter } from '../db/sql/rate'
-import { markUploadsAttached } from '../db/sql/uploads'
 import type { Queryable } from '../db/types'
 import { requireActiveCreator, requireProfile } from './accounts'
+import { deleteFiles, filesOf, withImages } from './images'
 import type { Deps, Identity } from './types'
-import { type VerifiedUpload, verifyUploads } from './uploads'
 import { NO_STATS, toSubmission } from './views'
 
 const DUPLICATE = 'This exact prompt is already on the site.'
@@ -54,47 +53,27 @@ function toContent(input: PromptInput): PromptContent {
   }
 }
 
-async function attachImages(
-  q: Queryable,
-  promptId: string,
-  userId: string,
-  images: PromptInput['images'],
-  verified: Map<string, VerifiedUpload>,
-  now: Date,
-) {
-  const uploadIds = images.flatMap((i) => (i.uploadId ? [i.uploadId] : []))
-  const claimed = await markUploadsAttached(q, uploadIds, userId)
-  if (claimed.length !== uploadIds.length) throw fail.validation({ images: 'An image was already used. Add it again.' })
+/**
+ * Refuses more than a creator may have waiting for review, prompts and skills together. `exceptId`: not counting the one
+ * that is being sent back to it.
+ */
+export async function checkWaiting(q: Queryable, userId: string, exceptId?: string): Promise<void> {
+  const { prompts, skills } = await countPendingByAuthor(q, userId, exceptId)
+  const waiting = prompts + skills
+  if (waiting < RATE_LIMITS.submissionsPerUser.pending) return
+  const what = skills === 0 ? 'prompts' : prompts === 0 ? 'skills' : 'prompts and skills'
+  throw fail.rateLimited(`You already have ${waiting} ${what} waiting for review. Please wait until they're reviewed.`)
+}
 
-  for (const [position, image] of images.entries()) {
-    if (image.imageId) {
-      const ok = await updateImageMeta(q, image.imageId, promptId, { position, role: image.role, alt: image.alt })
-      if (!ok) throw fail.validation({ images: 'One of the images no longer exists. Add it again.' })
-      continue
-    }
-    const found = verified.get(image.uploadId!)!
-    await insertImage(q, {
-      id: newImageId(),
-      promptId,
-      position,
-      role: image.role,
-      alt: image.alt,
-      width: found.width,
-      height: found.height,
-      thumbWidth: found.thumbWidth,
-      thumbHeight: found.thumbHeight,
-      fullKey: found.upload.full_key,
-      thumbKey: found.upload.thumb_key,
-      fullBytes: found.fullBytes,
-      thumbBytes: found.thumbBytes,
-      format: found.format,
-      now,
-    })
-  }
+/** Counts one more submission today, and refuses it over the limit (for prompts and skills together). */
+export async function countSubmission(q: Queryable, userId: string, now: Date, what: string): Promise<void> {
+  const { day } = RATE_LIMITS.submissionsPerUser
+  const today = await bumpCounter(q, `sub:d:${userId}:${utcDay(now)}`, endOfUtcDay(now))
+  if (today > day) throw fail.rateLimited(`You can share up to ${day} ${what} a day. Try again tomorrow.`)
 }
 
 export function createPromptService(deps: Deps) {
-  const { db, storage, clock, log } = deps
+  const { db, storage, clock } = deps
 
   async function duplicateError(hash: string) {
     const existing = await findLiveByHash(db, hash)
@@ -105,49 +84,25 @@ export function createPromptService(deps: Deps) {
   async function view(promptId: string, author: { handle: string; display_name: string }): Promise<Submission> {
     const prompt = await getPrompt(db, promptId)
     if (!prompt) throw fail.notFound()
-    const images = await imagesForPrompts(db, [promptId])
+    const images = await imagesOf(db, 'prompt', [promptId])
     const stats = await statsOfPrompts(db, [promptId])
     return toSubmission(prompt, author, images, stats.get(promptId) ?? NO_STATS, storage)
-  }
-
-  async function deleteFiles(keys: Array<{ full_key: string; thumb_key: string }>) {
-    await Promise.all(
-      keys
-        .flatMap((k) => [k.full_key, k.thumb_key])
-        .map((key) =>
-          storage.deletePrivate(key).catch((error) => log.warn('Could not delete an image file', { key, error })),
-        ),
-    )
   }
 
   return {
     async submit(identity: Identity, input: PromptInput): Promise<Submission> {
       const now = clock()
       const user = await requireActiveCreator(db, identity)
-      if (input.images.some((i) => i.imageId)) throw fail.validation({ images: 'Add new images as uploads.' })
-      const pending = await countPendingByAuthor(db, user.id)
-      if (pending >= RATE_LIMITS.submissionsPerUser.pending) {
-        throw fail.rateLimited(
-          `You already have ${pending} prompts waiting for review. Please wait until they're reviewed.`,
-        )
-      }
-      const verified = await verifyUploads(
-        deps,
-        user.id,
-        input.images.map((i) => i.uploadId!),
-      )
+      const { images } = input
+      if (images.some((i) => i.imageId)) throw fail.validation({ images: 'Add new images as uploads.' })
+      await checkWaiting(db, user.id)
       const content = toContent(input)
       const id = newPromptId()
       try {
-        await db.tx(async (q) => {
-          const today = await bumpCounter(q, `sub:d:${user.id}:${utcDay(now)}`, endOfUtcDay(now))
-          if (today > RATE_LIMITS.submissionsPerUser.day) {
-            throw fail.rateLimited(
-              `You can share up to ${RATE_LIMITS.submissionsPerUser.day} prompts a day. Try again tomorrow.`,
-            )
-          }
+        await withImages(deps, { kind: 'prompt', itemId: id, ownerId: user.id, images }, async (q, attach) => {
+          await countSubmission(q, user.id, now, 'prompts')
           await insertPrompt(q, { ...content, id, authorId: user.id, status: 'pending', now })
-          await attachImages(q, id, user.id, input.images, verified, now)
+          await attach()
         })
       } catch (error) {
         if (isUniqueViolation(error)) throw await duplicateError(content.contentHash)
@@ -164,36 +119,19 @@ export function createPromptService(deps: Deps) {
       if (existing.status !== 'pending' && existing.status !== 'rejected') {
         throw fail.conflict('Published prompts can’t be edited.')
       }
-      if (existing.status === 'rejected') {
-        const pending = await countPendingByAuthor(db, user.id, id)
-        if (pending >= RATE_LIMITS.submissionsPerUser.pending) {
-          throw fail.rateLimited(`You already have ${pending} prompts waiting for review.`)
-        }
-      }
-      const current = await imagesForPrompts(db, [id])
-      const keep = input.images.flatMap((i) => (i.imageId ? [i.imageId] : []))
-      if (keep.some((imageId) => !current.some((c) => c.id === imageId))) {
-        throw fail.validation({ images: 'One of the images no longer exists. Add it again.' })
-      }
-      const verified = await verifyUploads(
-        deps,
-        user.id,
-        input.images.flatMap((i) => (i.uploadId ? [i.uploadId] : [])),
-      )
+      if (existing.status === 'rejected') await checkWaiting(db, user.id, id)
+      const { images } = input
       const content = toContent(input)
-      let removedFiles: Array<{ full_key: string; thumb_key: string }> = []
       try {
-        await db.tx(async (q) => {
+        await withImages(deps, { kind: 'prompt', itemId: id, ownerId: user.id, images }, async (q, attach) => {
           if (!(await updatePromptContent(q, id, content, now)))
             throw fail.conflict('Published prompts can’t be edited.')
-          removedFiles = await deleteImagesExcept(q, id, keep)
-          await attachImages(q, id, user.id, input.images, verified, now)
+          await attach()
         })
       } catch (error) {
         if (isUniqueViolation(error)) throw await duplicateError(content.contentHash)
         throw error
       }
-      await deleteFiles(removedFiles)
       return view(id, user)
     },
 
@@ -212,9 +150,9 @@ export function createPromptService(deps: Deps) {
         return { ok: true }
       }
 
-      const images = await imagesForPrompts(db, [id])
+      const images = await imagesOf(db, 'prompt', [id])
       await deletePrompt(db, id)
-      await deleteFiles(images)
+      await deleteFiles(deps, filesOf(images))
       return { ok: true }
     },
 
@@ -222,14 +160,14 @@ export function createPromptService(deps: Deps) {
       const user = await requireProfile(db, identity)
       const prompts = await listPromptsByAuthor(db, user.id)
       const ids = prompts.map((p) => p.id)
-      const images = await imagesForPrompts(db, ids)
+      const images = await imagesOf(db, 'prompt', ids)
       const stats = await statsOfPrompts(db, ids)
       const items = await Promise.all(
         prompts.map((p) =>
           toSubmission(
             p,
             user,
-            images.filter((i) => i.prompt_id === p.id),
+            images.filter((i) => i.item_id === p.id),
             stats.get(p.id) ?? NO_STATS,
             storage,
           ),

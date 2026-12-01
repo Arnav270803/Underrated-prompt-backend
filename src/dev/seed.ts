@@ -110,9 +110,9 @@ export async function seedDemo(deps: Pick<Deps, 'db' | 'storage' | 'clock' | 'lo
         // The demo photos are already card-sized, so one file serves as both sizes.
         const key = `seed/${p.id}/${id}.webp`
         await storage.putPrivate(key, bytes, 'image/webp')
-        await insertImage(q, {
+        await insertImage(q, 'prompt', {
           id,
-          promptId: p.id,
+          itemId: p.id,
           position,
           role: image.role,
           alt: image.alt,

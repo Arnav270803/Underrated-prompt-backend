@@ -24,21 +24,22 @@ That starts everything on <http://localhost:8787> with an embedded PostgreSQL (P
 | `npm run dev` | the local backend (above) |
 | `npm run check` | typecheck, lint and every test |
 | `npm test` | tests on PGlite; with `TEST_DATABASE_URL` set, on real PostgreSQL |
-| `npm run smoke` | end-to-end over HTTP: files, heartbeat, like, sign-in, photo, upload, submit, approve, publish, remove |
+| `npm run smoke` | end-to-end over HTTP: files, heartbeat, like, sign-in, photo, upload, submit (a prompt and a skill, with images), approve, publish, change the images, remove |
 | `npm run loadtest` | anonymous traffic at a fixed rate, with latency percentiles |
 | `npm run rehearse` | 10,000 prompts and a large tally backlog, then timed publisher runs |
 | `npm run build:lambdas` | one bundle per Lambda in `dist/lambda/` |
 | `npm run sync:contract` | copies `src/contract` into the frontend |
 | `npm run import:admin-choice` | posts the Admin choice prompts and skills, with credit, from their pinned sources: see [docs/RUNBOOK.md](docs/RUNBOOK.md#importing-admin-choice-content) (`-- --dry-run` first) |
+| `npm run images` | adds, replaces, reorders and removes example images of published prompts and skills, one by one or many at once: see [docs/RUNBOOK.md](docs/RUNBOOK.md#example-images) (`-- list` first) |
 | `npm run deploy` | deploys to AWS: see [docs/RUNBOOK.md](docs/RUNBOOK.md) |
 
 ## Layout
 
 ```text
 src/contract   schemas and types shared with the frontend
-src/core       rules with no I/O: ranking, related prompts, limits, IDs, WebP checks
+src/core       rules with no I/O: ranking, related prompts, limits, IDs, image checks
 src/db         database adapters, migration runner, queries
-src/services   engagement, profiles, avatars, uploads, prompts, moderation, curation, the import
+src/services   engagement, profiles, avatars, uploads, images, prompts, skills, moderation, curation, the import
 src/http       routes and middleware (Hono)
 src/publisher  the publisher
 src/storage    S3, or a local folder in development
@@ -46,7 +47,7 @@ src/lambda     Lambda entry points: engage, api, publisher, migrate, ops
 src/dev        local server and demo data
 migrations     SQL migrations
 infra          AWS CDK stacks
-scripts        bundling, deploy, smoke test, load test, rehearsal, the Admin choice import
+scripts        bundling, deploy, smoke test, load test, rehearsal, the Admin choice import, example images
 docs           architecture and runbook
 ```
 

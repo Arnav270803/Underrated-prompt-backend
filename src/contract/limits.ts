@@ -12,7 +12,8 @@ export const CONTENT_LIMITS = {
   tags: 5,
   tagLength: 24,
   tools: 6,
-  images: 3,
+  /** Example images of one prompt or skill. */
+  images: 4,
   handle: { min: 3, max: 24 },
   displayName: 40,
   bio: 160,
@@ -24,11 +25,16 @@ export const CONTENT_LIMITS = {
   eventsPerBatch: 50,
   /** Who made it, when it isn't the poster's own work. */
   credit: { authors: 10, name: 80, url: 500, license: 80, changes: 300, notice: 6000 },
+  /** A skill that a creator shares. (Its body has to fit into a request: RATE_LIMITS.requestBodyBytes.) */
+  skill: { name: { min: 3, max: 60 }, body: { min: 20, max: 16_000 }, command: 400, requirements: 300 },
   /** What the import may post: an author's own text, as it is, so longer than what is typed into the share form. */
   imported: { body: 100_000, steps: 8, caveats: 8, line: 400 },
 } as const
 
-/** Images arrive as two WebP files made in the browser: a card-size thumbnail and the full image. */
+/**
+ * Example images arrive as two files made in the browser: a card-size thumbnail and the full image. (The picked file
+ * itself, whatever its kind and size, never leaves the browser.)
+ */
 export const IMAGE_LIMITS = {
   /** WebP where the browser can make it; JPEG otherwise (Safari can't encode WebP). */
   contentType: 'image/webp',

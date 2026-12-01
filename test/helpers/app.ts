@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig } from '../../src/config'
 import { IMAGE_LIMITS } from '../../src/contract/limits'
-import type { PromptRequest } from '../../src/contract/schemas'
+import type { PromptRequest, SkillRequest } from '../../src/contract/schemas'
 import { createApp } from '../../src/http/app'
 import { adminRule, devAuth, signDevToken } from '../../src/http/auth'
 import { silentLogger } from '../../src/log'
@@ -131,7 +131,24 @@ export async function createTestApp(env: Record<string, string> = {}) {
       return submitted.json.id
     },
 
-    /** Takes an upload slot and puts both image files where the slot says, as the browser would. */
+    /** The same for a skill. */
+    async publishSkill(input: Partial<SkillRequest> = {}, handle?: string): Promise<string> {
+      const token = await t.creator(handle ?? `maker${Math.floor(published++ / 5)}`)
+      const submitted = await request('POST', '/api/skills', { token, body: skillInput(input) })
+      if (submitted.status !== 201)
+        throw new Error(`submit failed: ${submitted.status} ${JSON.stringify(submitted.json)}`)
+      const approved = await request('POST', `/api/admin/skills/${submitted.json.id}/approve`, {
+        token: await t.admin(),
+      })
+      if (approved.status !== 200)
+        throw new Error(`approve failed: ${approved.status} ${JSON.stringify(approved.json)}`)
+      return submitted.json.id
+    },
+
+    /**
+     * Takes an upload slot and puts both image files where the slot says, as the browser would. `admin`: a slot for an
+     * image of something published.
+     */
     async upload(
       token: string,
       options: {
@@ -140,10 +157,12 @@ export async function createTestApp(env: Record<string, string> = {}) {
         thumb?: Uint8Array
         full?: Uint8Array
         contentType?: 'image/webp' | 'image/jpeg'
+        admin?: boolean
       } = {},
     ): Promise<string> {
       const contentType = options.contentType ?? 'image/webp'
-      const slot = await request('POST', '/api/uploads', { token, body: { contentType } })
+      const path = options.admin ? '/api/admin/uploads' : '/api/uploads'
+      const slot = await request('POST', path, { token, body: { contentType } })
       if (slot.status !== 201) throw new Error(`slot failed: ${slot.status} ${JSON.stringify(slot.json)}`)
       const width = options.width ?? 1200
       const height = options.height ?? 900
@@ -184,6 +203,19 @@ export function promptInput(overrides: Partial<PromptRequest> = {}): PromptReque
     whatItDoes: 'Turns any product into a dramatic studio shot.',
     tools: ['Midjourney'],
     tags: ['product', 'photography'],
+    ...overrides,
+  }
+}
+
+/** A valid skill submission, different each time. */
+export function skillInput(overrides: Partial<SkillRequest> = {}): SkillRequest {
+  counter += 1
+  return {
+    name: `release-notes-${counter}`,
+    type: 'coding',
+    whatItDoes: 'Turns merged pull requests into release notes people read.',
+    body: `---\nname: release-notes-${counter}\n---\n\n# Release notes\n\nFind the last tag, then group what was merged after it.\n`,
+    command: `npx skills add ann/release-notes-${counter}`,
     ...overrides,
   }
 }

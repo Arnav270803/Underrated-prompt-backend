@@ -48,6 +48,7 @@ describe('migrations', () => {
       'prompt_related',
       'skills',
       'skill_stats',
+      'skill_images',
       'app_state',
       'schema_migrations',
     ]) {
@@ -308,6 +309,88 @@ describe('migrations', () => {
       )
       const skill = await old.query('SELECT status, admin_choice, install, caveats, live_at FROM skills')
       expect(skill.rows).toEqual([{ status: 'pending', admin_choice: false, install: [], caveats: [], live_at: null }])
+    } finally {
+      await old.close()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('0008 gives nothing images, changes no row, and the code before it still works', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'up-migrations-'))
+    const all = new URL('../migrations/', import.meta.url)
+    for (const file of (await readdir(all)).filter((name) => /^000[1-7]_/.test(name))) {
+      await copyFile(new URL(file, all), join(dir, file))
+    }
+    const old = await createTestDb({ dir })
+    /** As the previous code inserts an image. */
+    const insertImage = (id: string) =>
+      old.query(
+        `INSERT INTO prompt_images (id, prompt_id, position, role, alt, width, height, thumb_width, thumb_height,
+                                    full_key, thumb_key, full_bytes, thumb_bytes, created_at, format)
+         VALUES ($1, 'Prompt0001', 0, 'result', 'alt', 1200, 900, 640, 480, 'uploads/u/x/full.webp',
+                 'uploads/u/x/thumb.webp', 10, 5, now(), 'webp')`,
+        [id],
+      )
+    const everything = async () => {
+      const prompts = await old.query('SELECT * FROM prompts ORDER BY id')
+      const skills = await old.query('SELECT * FROM skills ORDER BY id')
+      const images = await old.query('SELECT * FROM prompt_images ORDER BY id')
+      return { prompts: prompts.rows, skills: skills.rows, images: images.rows }
+    }
+    try {
+      await old.query(
+        `INSERT INTO users (cognito_sub, email, handle, display_name) VALUES ('s', 's@example.com', 'old', 'Old')`,
+      )
+      await old.query(
+        `INSERT INTO prompts (id, author_id, status, title, slug, type, what_it_does, body, content_hash)
+         VALUES ('Prompt0001', (SELECT id FROM users), 'published', 'Title', 'title', 'image', 'x', 'y', 'h')`,
+      )
+      const insertSkill = (id: string) =>
+        old.query(
+          `INSERT INTO skills (id, author_id, status, admin_choice, name, slug, type, what_it_does, body, install,
+                               caveats, import_key, created_at, updated_at, published_at)
+           VALUES ($1, (SELECT id FROM users), 'published', true, 'one', 'one', 'fun', 'x', 'y', '[]'::jsonb, '{}', $1,
+                   now(), now(), now())`,
+          [id],
+        )
+      await insertSkill('Skill00001')
+      await insertImage('Image00001')
+      const before = await everything()
+      expect((await migrate(old)).applied).toEqual(['0008_item_images.sql'])
+      // Every row is as it was, with the new columns empty.
+      const after = await everything()
+      expect(after).toEqual({
+        prompts: before.prompts,
+        skills: before.skills.map((row) => ({ ...row, reject_reason: null })),
+        images: before.images.map((row) => ({ ...row, source_hash: null })),
+      })
+      expect((await old.query('SELECT 1 FROM skill_images')).rowCount).toBe(0)
+
+      // What the previous code goes on doing while a deploy is on.
+      await insertImage('Image00002')
+      await insertSkill('Skill00002')
+      const cards = await old.query(
+        `SELECT p.id, COALESCE((SELECT json_agg(json_build_object('id', i.id) ORDER BY i.position, i.id)
+                                FROM prompt_images i WHERE i.prompt_id = p.id), '[]'::json) AS images FROM prompts p`,
+      )
+      expect(cards.rows).toEqual([{ id: 'Prompt0001', images: [{ id: 'Image00001' }, { id: 'Image00002' }] }])
+      await old.query(`UPDATE skills SET status = 'removed', removed_by = 'admin' WHERE id = 'Skill00002'`)
+
+      // A skill's images are like a prompt's, and go with it.
+      const add = (id: string, role = 'result', format = 'webp') =>
+        old.query(
+          `INSERT INTO skill_images (id, skill_id, position, role, width, height, thumb_width, thumb_height, full_key,
+                                     thumb_key, full_bytes, thumb_bytes, format)
+           VALUES ($1, 'Skill00001', 0, $2, 1, 1, 1, 1, 'a', 'b', 1, 1, $3)`,
+          [id, role, format],
+        )
+      await add('Image00003')
+      for (const bad of [() => add('Image00004', 'cover'), () => add('Image00005', 'result', 'png')]) {
+        await expect(bad()).rejects.toThrow(/check constraint/)
+      }
+      await expect(old.query(`UPDATE skill_images SET skill_id = 'Nothing001'`)).rejects.toThrow(/foreign key/)
+      await old.query(`DELETE FROM skills WHERE id = 'Skill00001'`)
+      expect((await old.query('SELECT 1 FROM skill_images')).rowCount).toBe(0)
     } finally {
       await old.close()
       await rm(dir, { recursive: true, force: true })

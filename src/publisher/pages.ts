@@ -1,6 +1,6 @@
 /** The two non-JSON files: link-preview pages and the sitemap. All user text is escaped. */
 import { type Credit, creditSentence } from '../contract/credit'
-import type { PromptDetail, SkillDetail } from '../contract/schemas'
+import type { PromptDetail, PublicImage, SkillDetail } from '../contract/schemas'
 
 const SITE_NAME = 'Underrated Prompts'
 
@@ -27,6 +27,9 @@ interface PreviewImage {
 const byLine = ({ credit, author }: { credit?: Credit; author: { displayName: string } }) =>
   credit ? `${creditSentence(credit)}, posted by ${author.displayName}` : `by ${author.displayName}`
 
+/** The first thing it made, or else its first image. */
+const coverOf = (images: readonly PublicImage[] = []) => images.find((i) => i.role === 'result') ?? images[0]
+
 /** What link previews (chat apps, social sites) read for a prompt. */
 export function ogPage(prompt: PromptDetail, baseUrl: string): string {
   return previewPage(baseUrl, {
@@ -34,7 +37,7 @@ export function ogPage(prompt: PromptDetail, baseUrl: string): string {
     title: prompt.title,
     description: prompt.whatItDoes,
     by: byLine(prompt),
-    image: prompt.images.find((i) => i.role === 'result') ?? prompt.images[0],
+    image: coverOf(prompt.images),
   })
 }
 
@@ -45,6 +48,7 @@ export function skillOgPage(skill: SkillDetail, baseUrl: string): string {
     title: `${skill.name} (agent skill)`,
     description: skill.whatItDoes,
     by: byLine(skill),
+    image: coverOf(skill.images),
   })
 }
 

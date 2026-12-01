@@ -5,7 +5,7 @@ import { createDb } from '../db'
 import { createApp } from '../http/app'
 import { adminRule, apiGatewayAuth } from '../http/auth'
 import { createLogger } from '../log'
-import { createServices } from '../services'
+import { createServices, type Deps } from '../services'
 import { createStorage } from '../storage'
 
 export async function createHttpHandler(surface: 'engage' | 'api') {
@@ -17,14 +17,14 @@ export async function createHttpHandler(surface: 'engage' | 'api') {
   // Connects lazily: the first query opens the one connection this copy keeps.
   const db = await createDb(config, log)
   const storage = await createStorage(config)
-  const services = createServices({ db, storage, config, clock: () => new Date(), log })
+  const deps: Deps = { db, storage, config, clock: () => new Date(), log }
   const app = createApp({
     surface,
-    services,
+    services: createServices(deps),
     config,
     log,
     socketIp: (c) => (c.env as { requestContext?: { http?: { sourceIp?: string } } })?.requestContext?.http?.sourceIp,
     authenticate: apiGatewayAuth(adminRule(config)),
   })
-  return handle(app)
+  return { http: handle(app), deps }
 }

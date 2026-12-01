@@ -1,9 +1,11 @@
 import { createAvatarService } from './avatars'
 import { createCurationService } from './curation'
 import { createEngagementService } from './engagement'
+import { createImageService } from './images'
 import { createModerationService } from './moderation'
 import { createProfileService } from './profiles'
 import { createPromptService } from './prompts'
+import { createSkillService } from './skills'
 import type { Deps } from './types'
 import { createUploadService } from './uploads'
 
@@ -15,7 +17,9 @@ export function createServices(deps: Deps) {
     profiles: createProfileService(deps),
     avatars: createAvatarService(deps),
     uploads: createUploadService(deps),
+    images: createImageService(deps),
     prompts: createPromptService(deps),
+    skills: createSkillService(deps),
     moderation: createModerationService(deps),
     curation: createCurationService(deps),
   }

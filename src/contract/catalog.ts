@@ -37,6 +37,10 @@ export type SortKey = (typeof SORT_KEYS)[number]
 export const TREND_WINDOWS = ['day', 'week', 'month', 'all'] as const
 export type TrendWindow = (typeof TREND_WINDOWS)[number]
 
+/** What is shared, reviewed, published and counted. An ID belongs to one or the other, never to both. */
+export const ITEM_KINDS = ['prompt', 'skill'] as const
+export type ItemKind = (typeof ITEM_KINDS)[number]
+
 export const IMAGE_ROLES = ['result', 'input'] as const
 export type ImageRole = (typeof IMAGE_ROLES)[number]
 

@@ -53,6 +53,14 @@ export function normalizeForDuplicateCheck(text: string): string {
   return text.toLowerCase().replace(/\s+/g, ' ').trim()
 }
 
+/**
+ * Characters nobody sees (control characters, zero-width ones, text direction overrides, "tags"), but not those that emoji
+ * and some scripts are put together with. An agent reads them all the same: they could tell it what no reviewer saw.
+ */
+const HIDDEN = /(?!\n|\t|\u200C|\u200D|\uFE0E|\uFE0F)[\p{Cc}\p{DI}]/gu
+
+export const withoutHidden = (text: string): string => text.replace(HIDDEN, '')
+
 export function isHttpUrl(value: string): boolean {
   try {
     const url = new URL(value)

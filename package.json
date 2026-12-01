@@ -20,6 +20,7 @@
     "sync:contract": "node scripts/sync-contract.mjs",
     "smoke": "tsx scripts/smoke.ts",
     "import:admin-choice": "tsx scripts/import-admin-choice.ts",
+    "images": "tsx scripts/images.ts",
     "loadtest": "tsx scripts/loadtest.ts",
     "rehearse": "tsx scripts/rehearse.ts",
     "synth": "npm run build:lambdas && cdk synth --quiet",
@@ -54,6 +55,7 @@
     "aws-cdk-lib": "^2.277.0",
     "constructs": "^10.8.1",
     "esbuild": "^0.28.2",
+    "sharp": "^0.35.6",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0"

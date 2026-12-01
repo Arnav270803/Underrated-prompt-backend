@@ -3,16 +3,15 @@
  * bans.
  * Every action is written to admin_log.
  */
-import type { AvatarsResponse, QueueResponse, ReportsResponse } from '../contract/schemas'
+import type { AvatarsResponse, QueueAuthor, QueueResponse, ReportsResponse } from '../contract/schemas'
 import { fail } from '../core/errors'
 import { RANKING } from '../core/limits'
 import { toIso } from '../core/time'
 import { loadCards } from '../db/sql/cards'
-import { imagesForPrompts } from '../db/sql/images'
+import { imagesOf } from '../db/sql/images'
 import { logAdminAction, openReports, resolveReport, resolveReportsForPrompt } from '../db/sql/moderation'
 import {
   approvePrompt,
-  countByAuthorAndStatus,
   getPrompt,
   pendingQueue,
   rejectPrompt,
@@ -20,27 +19,34 @@ import {
   similarPublished,
 } from '../db/sql/prompts'
 import { ensureStatsRow, insertOutbox } from '../db/sql/publishing'
-import { findUserByHandle, setUserBan, usersWithAvatar } from '../db/sql/users'
+import { approveSkill, ensureSkillStatsRow, pendingSkills, rejectSkill } from '../db/sql/skills'
+import { countPublishedByAuthor, findUserByHandle, setUserBan, usersWithAvatar } from '../db/sql/users'
 import { requireAdmin } from './accounts'
 import { changeAvatar, discardAvatar } from './avatars'
 import type { Deps, Identity } from './types'
-import { NO_STATS, toCard, toOwnProfile, toSubmission } from './views'
+import { NO_SKILL_STATS, NO_STATS, toCard, toOwnProfile, toSkillSubmission, toSubmission } from './views'
 
 const QUEUE_SIZE = 50
 const AVATARS_SHOWN = 100
 
 export function createModerationService({ db, storage, clock, log }: Deps) {
+  /** Who shared something that is waiting. */
+  async function authorOf(userId: string): Promise<QueueAuthor> {
+    const { rows } = await db.query<{ handle: string; display_name: string; banned: boolean }>(
+      `SELECT handle, display_name, (banned_at IS NOT NULL) AS banned FROM users WHERE id = $1`,
+      [userId],
+    )
+    const { handle, display_name, banned } = rows[0] ?? { handle: 'unknown', display_name: 'Unknown', banned: false }
+    return { handle, displayName: display_name, banned, approvedCount: await countPublishedByAuthor(db, userId) }
+  }
+
   return {
     async queue(identity: Identity): Promise<QueueResponse> {
       requireAdmin(identity)
       const pending = await pendingQueue(db, QUEUE_SIZE)
       const items = await Promise.all(
         pending.map(async (prompt) => {
-          const { rows } = await db.query<{ handle: string; display_name: string; banned: boolean }>(
-            `SELECT handle, display_name, (banned_at IS NOT NULL) AS banned FROM users WHERE id = $1`,
-            [prompt.author_id],
-          )
-          const author = rows[0] ?? { handle: 'unknown', display_name: 'Unknown', banned: false }
+          const author = await authorOf(prompt.author_id)
           const similar = await db.tx((q) =>
             similarPublished(q, prompt.body, {
               threshold: RANKING.similarityThreshold,
@@ -56,19 +62,14 @@ export function createModerationService({ db, storage, clock, log }: Deps) {
           )
           const submission = await toSubmission(
             prompt,
-            author,
-            await imagesForPrompts(db, [prompt.id]),
+            { handle: author.handle, display_name: author.displayName },
+            await imagesOf(db, 'prompt', [prompt.id]),
             NO_STATS,
             storage,
           )
           return {
             submission,
-            author: {
-              handle: author.handle,
-              displayName: author.display_name,
-              banned: author.banned,
-              approvedCount: await countByAuthorAndStatus(db, prompt.author_id, 'published'),
-            },
+            author,
             similar: similar.flatMap((s) => {
               const card = cards.find((c) => c.id === s.id)
               return card ? [{ prompt: toCard(card, storage), similarity: Math.min(1, s.similarity) }] : []
@@ -76,7 +77,20 @@ export function createModerationService({ db, storage, clock, log }: Deps) {
           }
         }),
       )
-      return { items }
+      const skills = await Promise.all(
+        (await pendingSkills(db, QUEUE_SIZE)).map(async (skill) => {
+          const author = await authorOf(skill.author_id)
+          const submission = await toSkillSubmission(
+            skill,
+            { handle: author.handle, display_name: author.displayName },
+            await imagesOf(db, 'skill', [skill.id]),
+            NO_SKILL_STATS,
+            storage,
+          )
+          return { submission, author }
+        }),
+      )
+      return { items, skills }
     },
 
     /** Two admins (or two tabs) approving at once publish it only once. */
@@ -104,6 +118,38 @@ export function createModerationService({ db, storage, clock, log }: Deps) {
           actorSub: identity.sub,
           action: 'reject',
           targetType: 'prompt',
+          targetId: id,
+          detail: note ? { reason: note } : {},
+          now,
+        })
+      })
+      return { ok: true }
+    },
+
+    /** The same for a skill... */
+    async approveSkill(identity: Identity, id: string): Promise<{ ok: true }> {
+      requireAdmin(identity)
+      const now = clock()
+      await db.tx(async (q) => {
+        if (!(await approveSkill(q, id, now))) throw fail.conflict('That skill is no longer waiting for review.')
+        await ensureSkillStatsRow(q, id, now)
+        await insertOutbox(q, 'skill', id)
+        await logAdminAction(q, { actorSub: identity.sub, action: 'approve', targetType: 'skill', targetId: id, now })
+      })
+      return { ok: true }
+    },
+
+    /** ...and, with an optional reason. */
+    async rejectSkill(identity: Identity, id: string, reason = ''): Promise<{ ok: true }> {
+      requireAdmin(identity)
+      const now = clock()
+      const note = reason.trim() || null
+      await db.tx(async (q) => {
+        if (!(await rejectSkill(q, id, note, now))) throw fail.conflict('That skill is no longer waiting for review.')
+        await logAdminAction(q, {
+          actorSub: identity.sub,
+          action: 'reject',
+          targetType: 'skill',
           targetId: id,
           detail: note ? { reason: note } : {},
           now,

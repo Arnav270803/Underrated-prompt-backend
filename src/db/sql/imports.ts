@@ -1,9 +1,10 @@
 /** Rows the import script makes. What it already made is found by `import_key`. */
 import type { PromptStatus } from '../../contract/catalog'
-import type { CreditInput, InstallStep } from '../../contract/schemas'
+import type { CreditInput } from '../../contract/schemas'
 import type { Queryable } from '../types'
 import { creditAssignments, creditPlaceholders, creditValues } from './credits'
 import type { PromptContent } from './prompts'
+import type { SkillContent } from './skills'
 
 export interface ImportedRow {
   id: string
@@ -108,18 +109,6 @@ export async function updateImportedPrompt(
       ...creditValues(prompt.credit),
     ],
   )
-}
-
-export interface SkillContent {
-  name: string
-  slug: string
-  type: string
-  whatItDoes: string
-  body: string
-  install: InstallStep[]
-  requirements: string | null
-  caveats: string[]
-  language: string | null
 }
 
 export async function insertImportedSkill(q: Queryable, skill: SkillContent & Imported): Promise<void> {

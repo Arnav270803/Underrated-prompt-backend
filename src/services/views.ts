@@ -10,6 +10,8 @@ import type {
   PublicImage,
   SkillCard,
   SkillDetail,
+  SkillStats,
+  SkillSubmission,
   Stats,
   Submission,
 } from '../contract/schemas'
@@ -19,16 +21,18 @@ import { UPLOADS } from '../core/limits'
 import { toIso } from '../core/time'
 import type { CardRow } from '../db/sql/cards'
 import { type CreditColumns, creditDetailOf } from '../db/sql/credits'
-import type { ImageRow } from '../db/sql/images'
+import type { CardImage, ImageRow } from '../db/sql/images'
 import type { PromptRow } from '../db/sql/prompts'
-import type { SkillCardRow } from '../db/sql/skills'
+import type { SkillCardRow, SkillRow } from '../db/sql/skills'
 import type { UserRow } from '../db/sql/users'
 import type { Storage } from '../storage/types'
 
 const optional = (value: string | null | undefined) => (value ? value : undefined)
 
-/** A prompt nobody has seen, used, liked or copied yet. */
+/** A prompt nobody has seen, used, liked or copied yet... */
 export const NO_STATS: Stats = { likes: 0, copies: 0, impressions: 0, used: 0 }
+/** ...and a skill. */
+export const NO_SKILL_STATS: SkillStats = { impressions: 0, used: 0 }
 
 /** Where a creator's picture is on the site. */
 function publicAvatarUrl(storage: Storage, userId: string, file: string): string {
@@ -60,12 +64,41 @@ export async function toOwnProfile(user: UserRow, storage: Storage): Promise<Pro
   return { ...profile, avatarUrl }
 }
 
-export function publicImageUrls(storage: Storage, promptId: string, imageId: string, format: ImageFormat) {
-  const extension = IMAGE_FORMATS[format].extension as 'webp' | 'jpg'
+/** Where an item's image is on the public side. */
+export function publicImageKeys(itemId: string, image: { id: string; format: ImageFormat }) {
+  const extension = IMAGE_FORMATS[image.format].extension as 'webp' | 'jpg'
   return {
-    url: storage.publicUrl(FILE_PATHS.image(promptId, imageId, 'full', extension)),
-    thumbUrl: storage.publicUrl(FILE_PATHS.image(promptId, imageId, 'thumb', extension)),
+    full: FILE_PATHS.image(itemId, image.id, 'full', extension),
+    thumb: FILE_PATHS.image(itemId, image.id, 'thumb', extension),
   }
+}
+
+function toPublicImage(itemId: string, image: CardImage, storage: Storage): PublicImage {
+  const keys = publicImageKeys(itemId, image)
+  return {
+    id: image.id,
+    url: storage.publicUrl(keys.full),
+    thumbUrl: storage.publicUrl(keys.thumb),
+    width: image.width,
+    height: image.height,
+    role: image.role,
+    alt: image.alt,
+  }
+}
+
+/** Every image of an item. Those that aren't on the site (yet) are shown through short-lived private links. */
+export function toImages(images: ImageRow[], storage: Storage, itemPublished: boolean): Promise<PublicImage[]> {
+  return Promise.all(
+    images.map(async (image) => {
+      const shown = toPublicImage(image.item_id, image, storage)
+      if (itemPublished && image.published_at) return shown
+      return {
+        ...shown,
+        url: await storage.presignGet(image.full_key, UPLOADS.privateLinkSeconds),
+        thumbUrl: await storage.presignGet(image.thumb_key, UPLOADS.privateLinkSeconds),
+      }
+    }),
+  )
 }
 
 /** Who posted it, on a card. */
@@ -89,14 +122,6 @@ function toCardCredit(row: CreditColumns): Card['credit'] {
 const adminChoice = (row: { admin_choice: boolean }) => (row.admin_choice ? (true as const) : undefined)
 
 export function toCard(row: CardRow, storage: Storage): Card {
-  const images: PublicImage[] = row.images.map((image) => ({
-    id: image.id,
-    ...publicImageUrls(storage, row.id, image.id, image.format),
-    width: image.width,
-    height: image.height,
-    role: image.role,
-    alt: image.alt,
-  }))
   return {
     id: row.id,
     slug: row.slug,
@@ -107,7 +132,7 @@ export function toCard(row: CardRow, storage: Storage): Card {
     variables: row.variables,
     tools: row.tools,
     tags: row.tags,
-    images,
+    images: row.images.map((image) => toPublicImage(row.id, image, storage)),
     sampleOutput: optional(row.sample_output),
     author: toAuthor(row, storage),
     credit: toCardCredit(row),
@@ -123,6 +148,7 @@ export function toSkillCard(row: SkillCardRow, storage: Storage): SkillCard {
     name: row.name,
     type: row.type as PromptType,
     whatItDoes: row.what_it_does,
+    images: row.images.length ? row.images.map((image) => toPublicImage(row.id, image, storage)) : undefined,
     command: row.install.find((step) => step.command)?.command,
     language: optional(row.language),
     author: toAuthor(row, storage),
@@ -155,6 +181,7 @@ export function toCurationItem(
     slug: row.slug,
     title: 'name' in row ? row.name : row.title,
     type: row.type as PromptType,
+    images: row.images.map((image) => toPublicImage(row.id, image, storage)),
     author: toAuthor(row, storage),
     adminChoice: row.admin_choice,
     credit: creditDetailOf(row) ?? null,
@@ -183,10 +210,7 @@ export function toDetail(row: CardRow, storage: Storage): PromptDetail {
   }
 }
 
-/**
- * A creator's own prompt (any status). Images that aren't public yet are shown through short-lived
- * private links.
- */
+/** A creator's own prompt (any status). */
 export async function toSubmission(
   prompt: PromptRow,
   author: Pick<UserRow, 'handle' | 'display_name'>,
@@ -194,19 +218,6 @@ export async function toSubmission(
   stats: Stats,
   storage: Storage,
 ): Promise<Submission> {
-  const isPublic = prompt.status === 'published'
-  const mapped = await Promise.all(
-    images.map(async (image) => {
-      const urls =
-        isPublic && image.published_at
-          ? publicImageUrls(storage, prompt.id, image.id, image.format)
-          : {
-              url: await storage.presignGet(image.full_key, UPLOADS.privateLinkSeconds),
-              thumbUrl: await storage.presignGet(image.thumb_key, UPLOADS.privateLinkSeconds),
-            }
-      return { id: image.id, ...urls, width: image.width, height: image.height, role: image.role, alt: image.alt }
-    }),
-  )
   return {
     id: prompt.id,
     slug: prompt.slug,
@@ -217,7 +228,7 @@ export async function toSubmission(
     variables: prompt.variables,
     tools: prompt.tools,
     tags: prompt.tags,
-    images: mapped,
+    images: await toImages(images, storage, prompt.status === 'published'),
     sampleOutput: optional(prompt.sample_output),
     tips: optional(prompt.tips),
     settings: optional(prompt.settings),
@@ -231,6 +242,40 @@ export async function toSubmission(
     createdAt: toIso(prompt.created_at),
     updatedAt: toIso(prompt.updated_at),
     publishedAt: prompt.published_at ? toIso(prompt.published_at) : null,
+    stats,
+  }
+}
+
+/** A creator's own skill (any status). */
+export async function toSkillSubmission(
+  skill: SkillRow,
+  author: Pick<UserRow, 'handle' | 'display_name'>,
+  images: ImageRow[],
+  stats: SkillStats,
+  storage: Storage,
+): Promise<SkillSubmission> {
+  return {
+    id: skill.id,
+    slug: skill.slug,
+    name: skill.name,
+    type: skill.type as PromptType,
+    whatItDoes: skill.what_it_does,
+    images: images.length ? await toImages(images, storage, skill.status === 'published') : undefined,
+    command: skill.install.find((step) => step.command)?.command,
+    language: optional(skill.language),
+    body: skill.body,
+    install: skill.install,
+    requirements: optional(skill.requirements),
+    caveats: skill.caveats,
+    author: { handle: author.handle, displayName: author.display_name },
+    credit: creditDetailOf(skill),
+    adminChoice: adminChoice(skill),
+    status: skill.status,
+    rejectReason: skill.reject_reason,
+    removedReason: skill.removed_reason,
+    createdAt: toIso(skill.created_at),
+    updatedAt: toIso(skill.updated_at),
+    publishedAt: skill.published_at ? toIso(skill.published_at) : null,
     stats,
   }
 }

@@ -142,12 +142,18 @@ export async function listPromptsByAuthor(q: Queryable, authorId: string): Promi
   return rows
 }
 
-export async function countPendingByAuthor(q: Queryable, authorId: string, exceptId?: string): Promise<number> {
-  const { rows } = await q.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM prompts WHERE author_id = $1 AND status = 'pending' AND id <> $2`,
-    [authorId, exceptId ?? ''],
+/** What a creator has waiting for review. (The limit is on both together.) */
+export async function countPendingByAuthor(
+  q: Queryable,
+  authorId: string,
+  exceptId = '',
+): Promise<{ prompts: number; skills: number }> {
+  const { rows } = await q.query<{ prompts: number; skills: number }>(
+    `SELECT (SELECT count(*) FROM prompts WHERE author_id = $1 AND status = 'pending' AND id <> $2)::int AS prompts,
+            (SELECT count(*) FROM skills WHERE author_id = $1 AND status = 'pending' AND id <> $2)::int AS skills`,
+    [authorId, exceptId],
   )
-  return rows[0]?.n ?? 0
+  return rows[0] ?? { prompts: 0, skills: 0 }
 }
 
 export async function findLiveByHash(q: Queryable, hash: string): Promise<{ id: string; title: string } | null> {
@@ -228,12 +234,4 @@ export async function markPromptLive(q: Queryable, id: string, now: Date): Promi
     [id, now],
   )
   return rowCount > 0
-}
-
-export async function countByAuthorAndStatus(q: Queryable, authorId: string, status: PromptStatus): Promise<number> {
-  const { rows } = await q.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM prompts WHERE author_id = $1 AND status = $2`,
-    [authorId, status],
-  )
-  return rows[0]?.n ?? 0
 }

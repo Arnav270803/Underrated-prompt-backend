@@ -1,7 +1,7 @@
 /**
  * The HTTP API (Hono). One factory, three surfaces:
- *   engage  anonymous actions: heartbeat, like, copy, report        (Lambda: engage)
- *   api     signed-in actions: profile, uploads, prompts, admin     (Lambda: api, behind the JWT authorizer)
+ *   engage  anonymous actions: heartbeat, like, copy, report              (Lambda: engage)
+ *   api     signed-in actions: profile, uploads, prompts, skills, admin   (Lambda: api, behind the JWT authorizer)
  *   all     both, for the local dev server and tests
  */
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
@@ -16,12 +16,14 @@ import {
   curationRequest,
   handleSchema,
   heartbeatRequest,
+  itemImagesRequest,
   moderationRequest,
   profileRequest,
   promptRequest,
   rejectRequest,
   reportRequest,
   resolveReportRequest,
+  skillRequest,
   uploadRequest,
   visitorIdSchema,
 } from '../contract/schemas'
@@ -230,6 +232,17 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     app.delete('/api/prompts/:id', signedIn, async (c) =>
       c.json(await s.prompts.remove(c.get('identity'), promptIdParam(c))),
     )
+    app.get('/api/me/skills', signedIn, async (c) => c.json(await s.skills.listMine(c.get('identity'))))
+    app.post('/api/skills', signedIn, async (c) =>
+      c.json(await s.skills.submit(c.get('identity'), await readJson(c, skillRequest)), 201),
+    )
+    app.patch('/api/skills/:id', signedIn, async (c) => {
+      const id = skillIdParam(c)
+      return c.json(await s.skills.update(c.get('identity'), id, await readJson(c, skillRequest)))
+    })
+    app.delete('/api/skills/:id', signedIn, async (c) =>
+      c.json(await s.skills.remove(c.get('identity'), skillIdParam(c))),
+    )
 
     app.get('/api/admin/queue', signedIn, admin, async (c) => c.json(await s.moderation.queue(c.get('identity'))))
     app.post('/api/admin/prompts/:id/approve', signedIn, admin, async (c) =>
@@ -245,6 +258,31 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
       const { reason } = await readJson(c, moderationRequest)
       return c.json(await s.moderation.remove(c.get('identity'), id, reason))
     })
+    app.post('/api/admin/skills/:id/approve', signedIn, admin, async (c) =>
+      c.json(await s.moderation.approveSkill(c.get('identity'), skillIdParam(c))),
+    )
+    app.post('/api/admin/skills/:id/reject', signedIn, admin, async (c) => {
+      const id = skillIdParam(c)
+      const { reason } = await readJson(c, rejectRequest)
+      return c.json(await s.moderation.rejectSkill(c.get('identity'), id, reason))
+    })
+    // The images of what is published.
+    app.post('/api/admin/uploads', signedIn, admin, async (c) => {
+      const { contentType } = await readJson(c, uploadRequest)
+      return c.json(await s.uploads.createAdminSlot(c.get('identity'), contentType), 201)
+    })
+    for (const [kind, idParam] of [
+      ['prompt', promptIdParam],
+      ['skill', skillIdParam],
+    ] as const) {
+      app.get(`/api/admin/${kind}s/:id/images`, signedIn, admin, async (c) =>
+        c.json(await s.images.list(c.get('identity'), kind, idParam(c))),
+      )
+      app.put(`/api/admin/${kind}s/:id/images`, signedIn, admin, async (c) => {
+        const id = idParam(c)
+        return c.json(await s.images.set(c.get('identity'), kind, id, await readJson(c, itemImagesRequest)))
+      })
+    }
     // The Admin choice flag and credits, on prompts and skills; and taking a skill down.
     app.get('/api/admin/choice', signedIn, admin, async (c) =>
       c.json(await s.curation.list(c.get('identity'), (c.req.query('q') ?? '').trim().slice(0, 100))),

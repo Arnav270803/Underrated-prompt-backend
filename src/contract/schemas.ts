@@ -2,10 +2,10 @@
  * Every request and response of the API (`/api/*`).
  */
 import { z } from 'zod'
-import { IMAGE_ROLES, PROMPT_STATUSES, PROMPT_TYPES, REPORT_REASONS, TOOLS } from './catalog'
+import { IMAGE_ROLES, ITEM_KINDS, PROMPT_STATUSES, PROMPT_TYPES, REPORT_REASONS, TOOLS } from './catalog'
 import type { Credit, CreditDetail } from './credit'
 import { IMAGE_LIMITS, CONTENT_LIMITS as L } from './limits'
-import { HANDLE_PATTERN, isHttpUrl, PROMPT_ID_PATTERN, TAG_PATTERN, UPLOAD_ID_PATTERN } from './text'
+import { HANDLE_PATTERN, isHttpUrl, PROMPT_ID_PATTERN, TAG_PATTERN, UPLOAD_ID_PATTERN, withoutHidden } from './text'
 
 const int = z.number().int().nonnegative()
 const unique = <T>(items: T[]) => new Set(items).size === items.length
@@ -76,15 +76,24 @@ export const profileRequest = z.object({
   links: z.array(httpUrlSchema).max(L.links, `Up to ${L.links} links`).default([]),
 })
 
-/** An image on a prompt: a fresh upload (`uploadId`) or one the prompt already has (`imageId`, when editing). */
-export const promptImageRequest = z
+/** An image of a prompt or a skill: a fresh upload (`uploadId`) or one it already has (`imageId`, when editing). */
+export const itemImageRequest = z
   .object({
     uploadId: uploadIdSchema.optional(),
     imageId: imageIdSchema.optional(),
-    role: z.enum(IMAGE_ROLES),
-    alt: z.string().trim().max(L.alt).default(''),
+    role: z.enum(IMAGE_ROLES).default('result'),
+    alt: z.string().trim().max(L.alt, `Keep the description under ${L.alt} characters`).default(''),
   })
   .refine((v) => Boolean(v.uploadId) !== Boolean(v.imageId), 'Each image needs an uploadId or an imageId')
+
+/** All of them, in their order. The first one is the cover. */
+const itemImages = z.array(itemImageRequest).max(L.images, `Up to ${L.images} images`)
+
+const whatItDoes = z
+  .string()
+  .trim()
+  .min(L.whatItDoes.min, 'Describe the result in one short sentence')
+  .max(L.whatItDoes.max, `Keep it under ${L.whatItDoes.max} characters`)
 
 export const promptRequest = z.object({
   title: z
@@ -98,22 +107,60 @@ export const promptRequest = z.object({
     .min(L.body.min, 'The prompt needs at least 20 characters')
     .max(L.body.max, 'Prompts can be up to 8,000 characters'),
   type: z.enum(PROMPT_TYPES, { message: 'Pick what this prompt is for' }),
-  whatItDoes: z
-    .string()
-    .trim()
-    .min(L.whatItDoes.min, 'Describe the result in one short sentence')
-    .max(L.whatItDoes.max, `Keep it under ${L.whatItDoes.max} characters`),
+  whatItDoes,
   tools: z
     .array(z.enum(TOOLS))
     .min(1, 'Pick at least one tool it works with')
     .max(L.tools, `Pick up to ${L.tools} tools`)
     .refine(unique, 'Each tool only once'),
   tags: z.array(tagSchema).max(L.tags, `Up to ${L.tags} tags`).refine(unique, 'Each tag only once').default([]),
-  images: z.array(promptImageRequest).max(L.images, `Up to ${L.images} images`).default([]),
+  images: itemImages.default([]),
   videoUrl: z.union([z.literal(''), httpUrlSchema]).default(''),
   sampleOutput: z.string().trim().max(L.sampleOutput, 'Sample output can be up to 2,000 characters').default(''),
   tips: z.string().trim().max(L.tips, `Tips can be up to ${L.tips} characters`).default(''),
   settings: z.string().trim().max(L.settings, 'Keep settings to one short line').default(''),
+})
+
+/**
+ * A skill that a creator shares: what it is, its SKILL.md, and how to install it. Agents do what it says, so nothing in it
+ * is out of sight.
+ */
+export const skillRequest = z.object({
+  name: z
+    .string()
+    .overwrite(withoutHidden)
+    .trim()
+    .min(L.skill.name.min, 'Give it a name of at least 3 characters')
+    .max(L.skill.name.max, `Keep the name under ${L.skill.name.max} characters`),
+  type: z.enum(PROMPT_TYPES, { message: 'Pick what this skill is for' }),
+  whatItDoes,
+  body: z
+    .string()
+    .overwrite(withoutHidden)
+    .trim()
+    .min(L.skill.body.min, 'The SKILL.md needs at least 20 characters')
+    .max(L.skill.body.max, 'A SKILL.md can be up to 16,000 characters'),
+  /** What installs it, to copy. Without one, its page says how to do it by hand. */
+  command: z
+    .string()
+    .overwrite(withoutHidden)
+    .trim()
+    .max(L.skill.command, `Keep the command under ${L.skill.command} characters`)
+    .default(''),
+  requirements: z
+    .string()
+    .overwrite(withoutHidden)
+    .trim()
+    .max(L.skill.requirements, `Keep it under ${L.skill.requirements} characters`)
+    .default(''),
+  images: itemImages.default([]),
+})
+
+/** Admin: the images of something published, all of them in their order. What is left out is deleted. */
+export const itemImagesRequest = z.object({
+  images: itemImages,
+  /** Those it had when the editor opened. If it has others by now, nothing changes: somebody else was faster. */
+  before: z.array(imageIdSchema).optional(),
 })
 
 /**
@@ -276,6 +323,8 @@ export const skillCardSchema = z.object({
   /** The same categories as prompts. */
   type: z.enum(PROMPT_TYPES),
   whatItDoes: z.string(),
+  /** What it made. Left out when it has none. */
+  images: z.array(publicImageSchema).optional(),
   /** The first command that installs it, for the card's copy button. Some are installed by hand. */
   command: z.string().optional(),
   /** What it is written in, when that isn't English. */
@@ -340,7 +389,7 @@ export const presignedPostSchema = z.object({
 
 /** Which kind of image the browser made: WebP, or JPEG where it can't make WebP. */
 export const uploadRequest = z.object({
-  contentType: z.enum(IMAGE_LIMITS.contentTypes).default('image/webp'),
+  contentType: z.enum(IMAGE_LIMITS.contentTypes, { message: 'Images must be WebP or JPEG' }).default('image/webp'),
 })
 
 export const uploadSlotResponse = z.object({
@@ -370,15 +419,34 @@ export const submissionSchema = promptDetailSchema.omit({ publishedAt: true }).e
 
 export const mySubmissionsResponse = z.object({ items: z.array(submissionSchema) })
 
+/** A skill of one's own, whatever its state. */
+export const skillSubmissionSchema = skillDetailSchema.omit({ publishedAt: true }).extend({
+  status: z.enum(PROMPT_STATUSES),
+  rejectReason: z.string().nullable(),
+  removedReason: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  publishedAt: z.iso.datetime().nullable(),
+  stats: skillStatsSchema,
+})
+
+export const mySkillsResponse = z.object({ items: z.array(skillSubmissionSchema) })
+
 export const similarPromptSchema = z.object({ prompt: cardSchema, similarity: z.number().min(0).max(1) })
+
+/** Who shared what is waiting. `approvedCount`: how many prompts and skills of theirs are published. */
+export const queueAuthorSchema = authorSchema.extend({ banned: z.boolean(), approvedCount: int })
 
 export const queueItemSchema = z.object({
   submission: submissionSchema,
-  author: authorSchema.extend({ banned: z.boolean(), approvedCount: int }),
+  author: queueAuthorSchema,
   similar: z.array(similarPromptSchema),
 })
 
-export const queueResponse = z.object({ items: z.array(queueItemSchema) })
+export const skillQueueItemSchema = z.object({ submission: skillSubmissionSchema, author: queueAuthorSchema })
+
+/** What is waiting: prompts, and skills (a list of their own), each oldest first. */
+export const queueResponse = z.object({ items: z.array(queueItemSchema), skills: z.array(skillQueueItemSchema) })
 
 export const reportItemSchema = z.object({
   id: z.string(),
@@ -400,11 +468,13 @@ export const reportsResponse = z.object({ items: z.array(reportItemSchema) })
 
 /** A published prompt or skill, with what the admin can set on it. */
 export const curationItemSchema = z.object({
-  kind: z.enum(['prompt', 'skill']),
+  kind: z.enum(ITEM_KINDS),
   id: promptIdSchema,
   slug: z.string(),
   title: z.string(),
   type: z.enum(PROMPT_TYPES),
+  /** Those that are on the site. (The editor reads all of them: `itemImagesResponse`.) */
+  images: z.array(publicImageSchema),
   author: authorSchema,
   adminChoice: z.boolean(),
   credit: creditDetailSchema.nullable(),
@@ -413,6 +483,12 @@ export const curationItemSchema = z.object({
 
 /** What is an Admin choice or credited, newest first; or, searching, whatever has the words in its title (admin). */
 export const curationResponse = z.object({ items: z.array(curationItemSchema) })
+
+/**
+ * Every image of something published, in their order (admin). One that isn't on the site yet comes with short-lived
+ * private links.
+ */
+export const itemImagesResponse = z.object({ images: z.array(publicImageSchema) })
 
 /** Creators' pictures, newest first (admin). */
 export const avatarsResponse = z.object({
@@ -449,9 +525,14 @@ export const errorResponse = z.object({
 export type HeartbeatRequest = z.input<typeof heartbeatRequest>
 export type ReportRequest = z.input<typeof reportRequest>
 export type ProfileRequest = z.input<typeof profileRequest>
-export type PromptImageRequest = z.input<typeof promptImageRequest>
+export type ItemImageRequest = z.input<typeof itemImageRequest>
+export type ItemImageInput = z.output<typeof itemImageRequest>
+export type ItemImagesRequest = z.input<typeof itemImagesRequest>
+export type ItemImagesInput = z.output<typeof itemImagesRequest>
 export type PromptRequest = z.input<typeof promptRequest>
 export type PromptInput = z.output<typeof promptRequest>
+export type SkillRequest = z.input<typeof skillRequest>
+export type SkillInput = z.output<typeof skillRequest>
 export type ProfileInput = z.output<typeof profileRequest>
 export type AvatarRequest = z.input<typeof avatarRequest>
 export type UploadRequest = z.input<typeof uploadRequest>
@@ -481,9 +562,14 @@ export type UploadSlotResponse = z.infer<typeof uploadSlotResponse>
 export type AvatarSlotResponse = z.infer<typeof avatarSlotResponse>
 export type Submission = z.infer<typeof submissionSchema>
 export type MySubmissionsResponse = z.infer<typeof mySubmissionsResponse>
+export type SkillSubmission = z.infer<typeof skillSubmissionSchema>
+export type MySkillsResponse = z.infer<typeof mySkillsResponse>
 export type SimilarPrompt = z.infer<typeof similarPromptSchema>
+export type QueueAuthor = z.infer<typeof queueAuthorSchema>
 export type QueueItem = z.infer<typeof queueItemSchema>
+export type SkillQueueItem = z.infer<typeof skillQueueItemSchema>
 export type QueueResponse = z.infer<typeof queueResponse>
+export type ItemImagesResponse = z.infer<typeof itemImagesResponse>
 export type ReportItem = z.infer<typeof reportItemSchema>
 export type ReportsResponse = z.infer<typeof reportsResponse>
 export type CurationItem = z.infer<typeof curationItemSchema>

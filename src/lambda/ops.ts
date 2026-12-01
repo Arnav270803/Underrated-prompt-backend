@@ -3,7 +3,7 @@
  * The publisher talks to it by dropping small files in the private bucket under `ops/`:
  *
  *   ops/invalidations/*.json   { paths }        → CloudFront invalidation (removed images and pages)
- *   ops/digest/<day>.json      { day, pending } → the "prompts waiting for review" email
+ *   ops/digest/<day>.json      { day, pending } → the "waiting for review" email
  *
  * It is also the budget kill switch: a budget alert (through SNS) sets the API's throttling to 0, so the
  * site turns read-only but stays up. Invoke it with { "action": "restore" } to undo, or "kill" to trigger.
@@ -79,9 +79,10 @@ async function handleMarker(bucket: string, key: string) {
     const digest = await readJson<{ day: string; pending: number }>(bucket, key)
     if (digest && digest.pending > 0) {
       const site = config.PUBLIC_BASE_URL.replace(/\/+$/, '')
+      // (Prompts and skills together.)
       await notify(
-        `${digest.pending} prompt${digest.pending === 1 ? '' : 's'} waiting for review`,
-        `${digest.pending} prompt${digest.pending === 1 ? ' is' : 's are'} waiting for review.\n\nOpen ${site}/admin to review.`,
+        `${digest.pending} submission${digest.pending === 1 ? '' : 's'} waiting for review`,
+        `${digest.pending} submission${digest.pending === 1 ? ' is' : 's are'} waiting for review.\n\nOpen ${site}/admin to review.`,
       )
     }
     await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }))

@@ -1,5 +1,4 @@
 import type { PromptType } from '../../contract/catalog'
-import type { ImageFormat } from '../../core/image'
 import { heartbeatInterval, PRESENCE, PUBLISHER, RANKING } from '../../core/limits'
 import type { RankInput } from '../../core/ranking'
 import type { RelatedItem } from '../../core/related'
@@ -475,8 +474,12 @@ export const promptInventory = (q: Queryable): Promise<InventoryRow[]> => invent
 /** The same for skills. */
 export const skillInventory = (q: Queryable): Promise<InventoryRow[]> => inventory(q, 'skills')
 
+/** What is waiting for review: prompts and skills. */
 export async function pendingCount(q: Queryable): Promise<number> {
-  const { rows } = await q.query<{ n: number }>(`SELECT count(*)::int AS n FROM prompts WHERE status = 'pending'`)
+  const { rows } = await q.query<{ n: number }>(
+    `SELECT ((SELECT count(*) FROM prompts WHERE status = 'pending')
+             + (SELECT count(*) FROM skills WHERE status = 'pending'))::int AS n`,
+  )
   return rows[0]?.n ?? 0
 }
 
@@ -515,22 +518,6 @@ export async function publishedIdsAfter(q: Queryable, cursor: string, limit: num
     [cursor, limit],
   )
   return rows.map((r) => r.id)
-}
-
-/** Every public image that should exist: images of published prompts that were copied out. */
-export async function publishedImageRefs(
-  q: Queryable,
-): Promise<Array<{ prompt_id: string; id: string; format: ImageFormat }>> {
-  const { rows } = await q.query<{ prompt_id: string; id: string; format: ImageFormat }>(
-    `SELECT i.prompt_id, i.id, i.format FROM prompt_images i JOIN prompts p ON p.id = i.prompt_id
-     WHERE p.status = 'published' AND p.live_at IS NOT NULL AND i.published_at IS NOT NULL`,
-  )
-  return rows
-}
-
-export async function deleteImageRows(q: Queryable, ids: string[]): Promise<void> {
-  if (!ids.length) return
-  await q.query('DELETE FROM prompt_images WHERE id = ANY($1::text[])', [ids])
 }
 
 export async function publishedIdsByAuthor(q: Queryable, authorId: string): Promise<string[]> {
