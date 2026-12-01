@@ -222,6 +222,76 @@ describe('AWS setup', () => {
     })
   })
 
+  describe('the addresses of the site', () => {
+    const certificateArn = 'arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-4e5f-6789-abcd-ef0123456789'
+    /** `https://<the CloudFront address><path>`, as the template spells it. */
+    const cdn = (template: Template, path = '') => {
+      const [id] = Object.keys(template.findResources('AWS::CloudFront::Distribution'))
+      return { 'Fn::Join': ['', ['https://', { 'Fn::GetAtt': [id, 'DomainName'] }, ...(path ? [path] : [])]] }
+    }
+    /** Signing in, signing out and sending pictures work at these addresses, and only there. */
+    const worksAt = (template: Template, origin: (path: string) => unknown[]) => {
+      template.hasResourceProperties('AWS::Cognito::UserPoolClient', {
+        CallbackURLs: origin('/auth/callback'),
+        LogoutURLs: origin('/'),
+      })
+      const cors = { CorsRules: [Match.objectLike({ AllowedMethods: ['POST'], AllowedOrigins: origin('') })] }
+      template.hasResourceProperties('AWS::S3::Bucket', { CorsConfiguration: cors })
+    }
+    /** The address in links: link previews, the sitemap, the review email. */
+    const linksTo = (template: Template, siteUrl: unknown) => {
+      const bases = Object.values(template.toJSON().Resources as Resources).flatMap((r) => {
+        const variables = (r.Properties?.Environment as { Variables?: Record<string, unknown> } | undefined)?.Variables
+        return variables && 'PUBLIC_BASE_URL' in variables ? [variables.PUBLIC_BASE_URL] : []
+      })
+      expect(bases).toEqual([siteUrl, siteUrl, siteUrl, siteUrl])
+      template.hasOutput('SiteUrl', { Value: siteUrl })
+    }
+
+    it('are the CloudFront one alone without a domain', () => {
+      t.app.hasResourceProperties('AWS::CloudFront::Distribution', {
+        DistributionConfig: Match.objectLike({ Aliases: Match.absent(), ViewerCertificate: Match.absent() }),
+      })
+      worksAt(t.app, (path) => [cdn(t.app, path)])
+      linksTo(t.app, cdn(t.app))
+    })
+
+    it('are the domain, its other names, and still the CloudFront one', () => {
+      const { app } = synth({ domain: 'www.example.com', domainAliases: 'example.com,example.org', certificateArn })
+      app.hasResourceProperties('AWS::CloudFront::Distribution', {
+        DistributionConfig: Match.objectLike({
+          Aliases: ['www.example.com', 'example.com', 'example.org'],
+          ViewerCertificate: {
+            AcmCertificateArn: certificateArn,
+            MinimumProtocolVersion: 'TLSv1.2_2021',
+            SslSupportMethod: 'sni-only', // free; the other way ("vip") is $600 a month
+          },
+        }),
+      })
+      const own = ['https://www.example.com', 'https://example.com', 'https://example.org']
+      worksAt(app, (path) => [...own.map((origin) => origin + path), cdn(app, path)])
+      linksTo(app, 'https://www.example.com')
+    }, 60_000)
+
+    it('change nothing about signing in with Google: it goes back to the same Cognito address', () => {
+      const settings = { authDomainPrefix: 'underrated-test' }
+      const before = synth(settings).app
+      const after = synth({ ...settings, domain: 'www.example.com', domainAliases: 'example.com', certificateArn }).app
+      for (const type of ['AWS::Cognito::UserPoolDomain', 'AWS::Cognito::UserPoolIdentityProvider']) {
+        expect(Object.keys(before.findResources(type)), type).toHaveLength(1)
+        expect(after.findResources(type), type).toEqual(before.findResources(type))
+      }
+      expect(after.findOutputs('GoogleRedirectUri')).toEqual(before.findOutputs('GoogleRedirectUri'))
+      expect(after.findOutputs('AuthDomain')).toEqual(before.findOutputs('AuthDomain'))
+    }, 60_000)
+
+    it('need a certificate', () => {
+      expect(() => synth({ domain: 'www.example.com' })).toThrow(/--certificate-arn/)
+      expect(() => synth({ certificateArn })).toThrow(/--domain/)
+      expect(() => synth({ domain: 'https://www.example.com', certificateArn })).toThrow(/Not a domain name/)
+    })
+  })
+
   it('runs the publisher every minute and wires the kill switch to the budget', () => {
     t.app.hasResourceProperties('AWS::Scheduler::Schedule', { ScheduleExpression: 'rate(1 minute)' })
     // A failed run isn't retried by Lambda, so the failure alarm counts real runs.

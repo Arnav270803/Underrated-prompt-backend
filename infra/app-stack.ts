@@ -126,7 +126,7 @@ export class AppStack extends Stack {
     const distribution = new cloudfront.Distribution(this, 'Cdn', {
       comment: `Underrated Prompts (${settings.stage})`,
       defaultRootObject: 'index.html',
-      domainNames: settings.domain ? [settings.domain] : undefined,
+      domainNames: settings.domain ? [settings.domain, ...settings.domainAliases] : undefined,
       certificate: settings.certificateArn
         ? acm.Certificate.fromCertificateArn(this, 'Certificate', settings.certificateArn)
         : undefined,
@@ -160,9 +160,14 @@ export class AppStack extends Stack {
         },
       },
     })
-    const siteUrl = settings.domain ? `https://${settings.domain}` : `https://${distribution.distributionDomainName}`
+    const cdnUrl = `https://${distribution.distributionDomainName}`
+    const siteUrl = settings.domain ? `https://${settings.domain}` : cdnUrl
+    // Every address the site is opened at: people must be able to sign in and to send pictures at all of them. The
+    // CloudFront address keeps working next to a domain. (The API has no such list: pages call it at their own address.)
+    const aliasUrls = settings.domainAliases.map((name) => `https://${name}`)
+    const appOrigins = [...new Set([siteUrl, ...aliasUrls, cdnUrl, ...settings.extraOrigins])]
 
-    // Browsers upload images straight to this bucket (signed form uploads), so it allows the site's origin.
+    // Browsers upload images straight to this bucket (signed form uploads), so it allows the site's origins.
     const uploadsBucket = new s3.Bucket(this, 'UploadsBucket', {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
@@ -171,7 +176,7 @@ export class AppStack extends Stack {
       cors: [
         {
           allowedMethods: [s3.HttpMethods.POST],
-          allowedOrigins: [siteUrl, ...settings.extraOrigins],
+          allowedOrigins: appOrigins,
           allowedHeaders: ['*'],
           maxAge: 3000,
         },
@@ -221,7 +226,6 @@ export class AppStack extends Stack {
         },
       })
     }
-    const appOrigins = [siteUrl, ...settings.extraOrigins]
     const webClient = userPool.addClient('WebClient', {
       userPoolClientName: 'web',
       generateSecret: false,

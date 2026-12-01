@@ -655,6 +655,27 @@ describe('behind CloudFront', () => {
     const after = await cdn.db.query<{ count: number }>(`SELECT count FROM rate_counters WHERE key LIKE 'nv:h:%'`)
     expect(after.rows.map((r) => r.count)).toEqual([2])
   })
+
+  it('answers at every address of the site, and lets no page of another address in', async () => {
+    const headers = { 'x-origin-verify': 'from-cloudfront', 'cloudfront-viewer-address': '198.51.100.8:443' }
+    for (const origin of ['https://www.example.com', 'https://example.com', 'https://d111111abcdef8.cloudfront.net']) {
+      // A page calls the API at its own address, whichever that is: there is no list of addresses to keep.
+      const own = { ...headers, origin, 'sec-fetch-site': 'same-origin' }
+      const beat = await cdn.request('POST', '/api/presence', { visitor: randomUUID(), body: {}, headers: own })
+      expect(beat.status, origin).toBe(200)
+      // From one address to another, the browser asks first (a CORS preflight), and gets no permission.
+      const asks = {
+        ...headers,
+        origin,
+        'sec-fetch-site': 'same-site', // what www.example.com and example.com are to each other
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'content-type,x-visitor-id',
+      }
+      const preflight = await cdn.request('OPTIONS', '/api/presence', { headers: asks })
+      expect(preflight.status, origin).toBe(404)
+      for (const reply of [beat, preflight]) expect(reply.headers.get('access-control-allow-origin'), origin).toBeNull()
+    }
+  })
 })
 
 it.runIf(usingRealPostgres)('runs on real PostgreSQL', () => {

@@ -5,7 +5,8 @@
  *   npm run deploy -- --check                              read-only: account, limits, what exists
  *   npm run deploy -- confirm-account <12-digit id>        locks the project to that account
  *   npm run deploy -- --google-client-id <id> --alert-email you@example.com [--auth-prefix <prefix>]
- *                     [--waf] [--domain example.com --certificate-arn <arn>] [--stage prod] [--yes]
+ *                     [--domain www.example.com --domain-aliases example.com --certificate-arn <arn>]
+ *                     [--waf] [--stage prod] [--yes]
  *   npm run deploy -- frontend [--frontend ../frontend]      builds the frontend for AWS and uploads it
  *   npm run deploy -- admin --email you@gmail.com            sets the admin list (who may review); the next
  *                                                            backend deploy applies it
@@ -15,11 +16,15 @@
  * The backend deploy: read-only checks → your "yes" → two random app secrets (created once) → CDK bootstrap if
  * needed → Lambda bundles → network and database stack → database logins (first time) and migrations → the app
  * stack. `--waf` turns the firewall on; leave it off until launch (docs/RUNBOOK.md).
+ *
+ * A domain's three flags belong to every backend deploy from then on, like the Google client ID. One without them
+ * would take the domain off the site, so it is refused (`--no-domain` does that on purpose).
  */
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
+import { certificateProblem, type Domain, deployedDomain, parseDomain } from '../infra/domain'
 import { PROJECT_TAG, parameterNames } from '../infra/settings'
 import { parseAdminEmails } from '../src/core/admins'
 import {
@@ -200,9 +205,32 @@ function costTag(activate: boolean): string {
     : 'activated (the budget counts this project from now on)'
 }
 
+/* ---------------------------------------------------------------- domain */
+
+/** Shows the domain. Stops a deploy that CloudFront would refuse, or that would take the live site's domain away. */
+function checkDomain(site: Domain, live: string | undefined) {
+  if (site.domain) {
+    const names = [site.domain, ...site.domainAliases]
+    const found = aws(['acm', 'describe-certificate', '--certificate-arn', site.certificateArn!], true)
+    const problem = found.ok ? certificateProblem(JSON.parse(found.out).Certificate, names) : 'not found'
+    console.log(`  Domain        ${names.join(', ')}: certificate ${problem ?? 'issued'}`)
+    if (!problem) return
+    console.log('\nCloudFront needs an issued certificate for all of them (docs/RUNBOOK.md, "A domain of your own").')
+    process.exit(1)
+  }
+  console.log(`  Domain        ${live ? `${live} is on the site, no --domain given` : 'none: the CloudFront address'}`)
+  if (!live || has('check') || has('no-domain')) return
+  console.log(
+    `\nThis deploy would take ${live} off the site. Repeat --domain, --domain-aliases and --certificate-arn ` +
+      '(docs/RUNBOOK.md, "A domain of your own"), or add --no-domain if that is what you want.',
+  )
+  process.exit(1)
+}
+
 /* ---------------------------------------------------------------- backend */
 
 async function deployBackend() {
+  const site = parseDomain(flag('domain'), flag('domain-aliases'), flag('certificate-arn'))
   console.log(`Read-only checks (AWS CLI profile "${profile}")\n`)
   // The read-only check may run before the account is confirmed; anything that changes AWS may not.
   const identity = verifyAccount({ readOnly: has('check') })
@@ -265,6 +293,8 @@ async function deployBackend() {
   } else {
     console.log('  Google        no --google-client-id: the site deploys, but sign-in stays off until you add it')
   }
+  const before = stackOutputs(appStack)
+  checkDomain(site, deployedDomain(before))
   console.log(`  Firewall      ${has('waf') ? 'on' : 'off (until launch)'}`)
   const adminEmails = readAdminEmails()
   console.log(
@@ -305,8 +335,9 @@ async function deployBackend() {
     ['stage', stage],
     ['googleClientId', googleClientId],
     ['alertEmail', flag('alert-email')],
-    ['domain', flag('domain')],
-    ['certificateArn', flag('certificate-arn')],
+    ['domain', site.domain],
+    ['domainAliases', site.domainAliases.join(',')],
+    ['certificateArn', site.certificateArn],
     ['authDomainPrefix', flag('auth-prefix')],
     ['lambdaCaps', String(lambdaCaps)],
     ['freePlan', String(freePlan)],
@@ -355,6 +386,11 @@ async function deployBackend() {
 
   const outputs = stackOutputs(appStack)
   console.log(`\nBudget cost tag: ${costTag(true)}`)
+  if (before.SiteUrl && before.SiteUrl !== outputs.SiteUrl) {
+    console.log(
+      `\nThe address was ${before.SiteUrl}. Link previews and the sitemap still say so: docs/RUNBOOK.md, "A domain of your own".`,
+    )
+  }
   console.log(`
 Deployed: ${outputs.SiteUrl}
 

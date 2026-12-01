@@ -4,13 +4,10 @@
  */
 import type { App } from 'aws-cdk-lib'
 import { parseAdminEmails } from '../src/core/admins'
+import { type Domain, parseDomain } from './domain'
 
-export interface Settings {
+export interface Settings extends Domain {
   stage: string
-  /** The site's own domain, e.g. "underratedprompts.com". Without one, the site uses the CloudFront address. */
-  domain?: string
-  /** An ACM certificate in us-east-1 for `domain`. */
-  certificateArn?: string
   /** Where alarms, budget alerts and the daily "prompts waiting" note go. */
   alertEmail?: string
   /** Google sign-in client. Without it the stack deploys, but nobody can sign in yet. */
@@ -55,8 +52,7 @@ export function readSettings(app: App): Settings {
   if (!/^[a-z][a-z0-9-]{1,15}$/.test(stage)) throw new Error(`Invalid stage "${stage}"`)
   return {
     stage,
-    domain: get('domain'),
-    certificateArn: get('certificateArn'),
+    ...parseDomain(get('domain'), get('domainAliases'), get('certificateArn')),
     alertEmail: get('alertEmail'),
     googleClientId: get('googleClientId'),
     googleSecretName: get('googleSecretName') ?? `underrated/${stage}/google-client-secret`,
