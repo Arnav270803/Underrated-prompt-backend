@@ -11,9 +11,10 @@
  * creates a profile, uploads images (one that isn't an image is refused, and so is a fifth), submits a prompt, checks it
  * stays off every public file and that the creator can't use the admin API, approves it, waits for the publisher, checks
  * it's live everywhere, likes it, checks the counter, makes it an Admin choice with a credit, changes its images, and
- * finally removes it again. A skill goes the same way. A second prompt is rejected without a reason and deleted by its
- * creator. Along the way the creator sends a picture: locally it goes all the way onto the site and off again; on a
- * deployed site it stops at the upload, so it never touches the real picture of whoever's token it runs with.
+ * finally removes it again (then its creator deletes what is left of it). A skill goes the same way, and is deleted by its
+ * creator while it is live. A second prompt is rejected without a reason and deleted as well. Along the way the creator
+ * sends a picture: locally it goes all the way onto the site and off again; on a deployed site it stops at the upload, so
+ * it never touches the real picture of whoever's token it runs with.
  *
  * Its browser says it's the smoke test (TEST_CLIENT_TOKEN in its user agent): the server registers it, so the like
  * and copy routes can be tried, but never counts it as a visitor, as live, or in a prompt's impressions, uses and
@@ -288,6 +289,8 @@ for (const [method, path] of [
   ['POST', '/api/admin/skills/ZZZZZZZZZZ/remove'],
   ['POST', '/api/skills'],
   ['GET', '/api/me/skills'],
+  ['DELETE', '/api/prompts/ZZZZZZZZZZ'],
+  ['DELETE', '/api/skills/ZZZZZZZZZZ'],
   ['POST', '/api/admin/skills/ZZZZZZZZZZ/approve'],
   ['POST', '/api/admin/uploads'],
   ['GET', '/api/admin/prompts/ZZZZZZZZZZ/images'],
@@ -510,6 +513,12 @@ if (!creator || !admin) {
   check(removed.status === 200, 'removed again')
   const gone = await waitFor('page deleted', async () => !(await file(`data/p/${id}.json`)), local ? 30 : 180)
   check(Boolean(gone), 'prompt page deleted')
+  // It is still in its creator's own list, with the reason, until they delete it.
+  const stillMine = (await call('GET', '/api/me/prompts', { token: creator })).json?.items
+  check(stillMine?.find((s: { id: string }) => s.id === id)?.status === 'removed', 'its creator sees it was removed')
+  check((await call('DELETE', `/api/prompts/${id}`, { token: creator })).status === 200, 'and deletes it')
+  const twice = await call('DELETE', `/api/prompts/${id}`, { token: admin })
+  check(twice.status === 404, 'a second time it is not there, for the admin either', twice.status)
 
   // A skill, with two images: the same way.
   const skillBody = {
@@ -566,17 +575,29 @@ if (!creator || !admin) {
     )
     check(Boolean(without), 'its page is as before it had any')
   }
-  const removedSkill = await call('POST', `/api/admin/skills/${skillId}/remove`, {
-    token: admin,
-    body: { reason: 'Smoke test clean-up' },
-  })
-  check(removedSkill.status === 200, 'skill removed again', removedSkill)
+  if (local) {
+    // (On a deployed site there is only one creator's token.)
+    const stranger = await token('creator')
+    const refusal = await call('DELETE', `/api/skills/${skillId}`, { token: stranger })
+    check(refusal.status === 403, 'somebody else can’t delete it', refusal.status)
+  }
+  const deletedSkill = await call('DELETE', `/api/skills/${skillId}`, { token: creator })
+  check(deletedSkill.status === 200, 'skill deleted by its creator', deletedSkill)
   const skillGone = await waitFor(
     'skill page deleted',
     async () => !(await file(`data/skills/${skillId}.json`)),
     local ? 30 : 180,
   )
   check(Boolean(skillGone), 'skill page deleted')
+  const unlisted = await waitFor(
+    'off the list of skills',
+    async () => {
+      const list = (await file('data/skills/index.json'))?.items as Array<{ id: string }> | undefined
+      return list && !list.some((c) => c.id === skillId)
+    },
+    local ? 30 : 180,
+  )
+  check(Boolean(unlisted), 'off the list of skills')
 
   // Rejected without a reason (it's optional): the creator sees it, the public never does; then they delete it.
   const second = await call('POST', '/api/prompts', {
