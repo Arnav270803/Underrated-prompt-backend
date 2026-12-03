@@ -27,4 +27,6 @@ export interface Visitor {
   userAgent?: string
   /** It can't keep an ID (localStorage and cookies are both blocked): this one ends with the page. */
   temporary?: boolean
+  /** The first-touch source it reports with its first heartbeat of an IST day (not yet cleaned). */
+  source?: string
 }

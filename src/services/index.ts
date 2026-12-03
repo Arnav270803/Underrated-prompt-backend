@@ -9,6 +9,7 @@ import { createPromptService } from './prompts'
 import { createSkillService } from './skills'
 import type { Deps } from './types'
 import { createUploadService } from './uploads'
+import { createVisitorSourcesService } from './visitor-sources'
 
 export type { Deps, Identity, Visitor } from './types'
 
@@ -24,6 +25,7 @@ export function createServices(deps: Deps) {
     moderation: createModerationService(deps),
     curation: createCurationService(deps),
     deletion: createDeletionService(deps),
+    visitorSources: createVisitorSourcesService(deps),
   }
 }
 

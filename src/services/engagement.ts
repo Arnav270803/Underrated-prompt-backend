@@ -2,11 +2,13 @@
  * Anonymous actions: heartbeats (Visitors/Live counters, impressions and uses), likes, copies, reports. Each one is a
  * few small inserts. The publisher adds the tallies up once a minute; a new visitor is in the total at once.
  */
+
 import type { CopyResponse, HeartbeatResponse, LikeResponse, ReportRequest } from '../contract/schemas'
+import { cleanSource, SOURCE_DIRECT } from '../contract/sources'
 import { fail } from '../core/errors'
 import { ipHash, isTestClient, looksLikeBot } from '../core/ip'
 import { RATE_LIMITS } from '../core/limits'
-import { addMs, endOfUtcDay, HOUR, MINUTE, utcDay, utcHour, utcMinute } from '../core/time'
+import { addMs, endOfUtcDay, HOUR, istDay, MINUTE, utcDay, utcHour, utcMinute } from '../core/time'
 import {
   addTally,
   addToVisitors,
@@ -27,6 +29,7 @@ import {
 import { insertReport } from '../db/sql/moderation'
 import { getPromptStatus } from '../db/sql/prompts'
 import { bumpCounter, readCounters } from '../db/sql/rate'
+import { recordVisitorDay } from '../db/sql/visitor-days'
 import type { Queryable } from '../db/types'
 import type { Deps, Visitor } from './types'
 
@@ -100,13 +103,17 @@ export function createEngagementService({ db, config, clock }: Deps) {
       return
     }
     const any = events.seen.length + events.used.length > 0
+    // The browser's first heartbeat of an IST day says where it came from: one row for the day, from counted browsers only.
+    const day =
+      visitor.source === undefined ? null : { day: istDay(now), source: cleanSource(visitor.source) ?? SOURCE_DIRECT }
     await db.tx(async (q) => {
       // Too soon after this browser's last heartbeat (another tab), or leaving: presence stays as it is, but the
       // events still count, so they aren't lost.
       const fresh = options.live && (await touchPresence(q, visitor.visitorId, now, RATE_LIMITS.heartbeatMinSeconds))
-      if (!fresh && !any) return
+      if (!fresh && !any && !day) return
       const known = await findVisitor(q, visitor.visitorId)
       const counted = known?.counted || (await takeRoomForVisitor(q, visitor.ip, now))
+      if (counted && day) await recordVisitorDay(q, visitor.visitorId, day.day, day.source)
       // Only from counted browsers, so made-up visitor IDs can't inflate the numbers.
       if (counted && any) await count(q, visitor.visitorId, events, now)
       if (known?.in_total) return

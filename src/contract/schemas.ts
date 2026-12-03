@@ -57,6 +57,12 @@ export const heartbeatRequest = z
      * load. It can be live, but it is never counted: it would be a new visitor each time.
      */
     temporary: z.boolean().default(false),
+    /**
+     * Sent with the browser's first heartbeat of each IST day (and only then): where it first came from (?ref= or the
+     * referring site, 'direct' if neither), as it kept it from its first visit. The server cleans it (src/contract/sources.ts)
+     * and records the day. Without it, nothing about the day is written.
+     */
+    source: z.string().max(200).optional(),
   })
   .refine((v) => v.seen.length + v.used.length + v.viewed.length <= L.eventsPerBatch, {
     message: `At most ${L.eventsPerBatch} at a time`,

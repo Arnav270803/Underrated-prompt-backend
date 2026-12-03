@@ -162,8 +162,8 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
 
   if (surface !== 'api') {
     app.post('/api/presence', async (c) => {
-      const { seen, used, viewed, visitorId, leaving, temporary } = await readJson(c, heartbeatRequest)
-      const caller = { ...visitorOf(c, visitorId), temporary }
+      const { seen, used, viewed, visitorId, leaving, temporary, source } = await readJson(c, heartbeatRequest)
+      const caller = { ...visitorOf(c, visitorId), temporary, source: leaving ? undefined : source }
       const events = { seen, used: [...used, ...viewed] }
       if (leaving) {
         await s.engagement.leave(caller, events)
@@ -244,6 +244,9 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
       c.json(await s.deletion.remove(c.get('identity'), 'skill', skillIdParam(c))),
     )
 
+    app.get('/api/admin/visitor-sources', signedIn, admin, async (c) =>
+      c.json(await s.visitorSources.report(c.get('identity'))),
+    )
     app.get('/api/admin/queue', signedIn, admin, async (c) => c.json(await s.moderation.queue(c.get('identity'))))
     app.post('/api/admin/prompts/:id/approve', signedIn, admin, async (c) =>
       c.json(await s.moderation.approve(c.get('identity'), promptIdParam(c))),
