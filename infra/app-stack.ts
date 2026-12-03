@@ -345,6 +345,7 @@ export class AppStack extends Stack {
     uploadsBucket.grantPut(publisherFn, 'ops/*')
     siteBucket.grantReadWrite(publisherFn, 'data/*')
     siteBucket.grantReadWrite(publisherFn, 'og/*')
+    siteBucket.grantReadWrite(publisherFn, 'page/*')
     siteBucket.grantReadWrite(publisherFn, 'img/*')
     siteBucket.grantReadWrite(publisherFn, 'sitemap.xml')
     // ops: reads and clears its notes, invalidates the CDN, emails, and flips the API's throttles.
