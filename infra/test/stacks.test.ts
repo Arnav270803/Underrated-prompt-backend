@@ -210,6 +210,8 @@ describe('AWS setup', () => {
             OriginCustomHeaders: [Match.objectLike({ HeaderName: 'X-Origin-Verify' })],
           }),
         ]),
+        // Custom error responses would turn a missing robots.txt (or any S3 404) into index.html.
+        CustomErrorResponses: Match.absent(),
       }),
     })
     t.app.hasResourceProperties('AWS::WAFv2::WebACL', {
@@ -363,6 +365,9 @@ describe('CloudFront routing function', () => {
     expect(route('/assets/index-3f9a.js')).toBe('/assets/index-3f9a.js')
     expect(route('/sitemap.xml')).toBe('/sitemap.xml')
     expect(route('/robots.txt')).toBe('/robots.txt')
+    // HTML / XML verification files dropped into public/ must not become index.html.
+    expect(route('/google1234567890abcdefghijkl.html')).toBe('/google1234567890abcdefghijkl.html')
+    expect(route('/BingSiteAuth.xml')).toBe('/BingSiteAuth.xml')
   })
 
   it('sends app pages to index.html', () => {

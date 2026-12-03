@@ -108,11 +108,23 @@ async function deployFrontend() {
   }
   walk(dist)
   for (const file of files) {
-    const cache = file === 'index.html' ? 'no-cache' : 'public, max-age=3600'
-    run('aws', ['s3', 'cp', join(dist, file), `s3://${bucket}/${file}`, '--cache-control', cache, '--region', region])
+    const cache = file === 'index.html' || file === 'robots.txt' ? 'no-cache' : 'public, max-age=3600'
+    const type = file === 'robots.txt' ? ['--content-type', 'text/plain; charset=utf-8'] : []
+    run('aws', [
+      's3',
+      'cp',
+      join(dist, file),
+      `s3://${bucket}/${file}`,
+      '--cache-control',
+      cache,
+      ...type,
+      '--region',
+      region,
+    ])
   }
-  // The CDN keeps files other than index.html for up to an hour: refresh the ones at the root (icons, the
-  // link-preview image) so a new look shows at once. About ten paths; the first 1,000 a month are free.
+  // The CDN keeps files other than index.html and robots.txt for up to an hour: refresh the ones at the root
+  // (icons, the link-preview image, robots.txt) so a new look shows at once. About ten paths; the first 1,000
+  // a month are free.
   const rootFiles = files.filter((file) => !file.includes('/')).map((file) => `/${file}`)
   aws(['cloudfront', 'create-invalidation', '--distribution-id', outputs.DistributionId!, '--paths', '/', ...rootFiles])
   console.log(`\nFrontend live at ${outputs.SiteUrl}`)
