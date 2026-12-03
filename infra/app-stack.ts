@@ -30,7 +30,7 @@ import * as wafv2 from 'aws-cdk-lib/aws-wafv2'
 import type { Construct } from 'constructs'
 import { type DataStack, DB_NAME } from './data-stack'
 import { type CodeProvider, nodeFunction } from './lambda'
-import { ROUTER_SOURCE } from './router'
+import { ROUTER_RESPONSE_SOURCE, ROUTER_SOURCE } from './router'
 import { CAPS, PROJECT_TAG, parameterNames, type Settings, THROTTLES } from './settings'
 
 export interface AppStackProps extends StackProps {
@@ -118,8 +118,14 @@ export class AppStack extends Stack {
     }
 
     const router = new cloudfront.Function(this, 'Router', {
-      comment: 'Pages to index.html, link-preview bots to og/<id>.html',
+      comment: 'Item pages to page/<id>.html, other pages to index.html',
       code: cloudfront.FunctionCode.fromInline(ROUTER_SOURCE),
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+    })
+    // People sent to an item page that isn't there (not approved yet, removed) get the app instead (infra/router.ts).
+    const routerResponse = new cloudfront.Function(this, 'RouterResponse', {
+      comment: 'Missing item pages: people to the app',
+      code: cloudfront.FunctionCode.fromInline(ROUTER_RESPONSE_SOURCE),
       runtime: cloudfront.FunctionRuntime.JS_2_0,
     })
 
@@ -142,7 +148,10 @@ export class AppStack extends Stack {
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
         responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
-        functionAssociations: [{ function: router, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
+        functionAssociations: [
+          { function: router, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST },
+          { function: routerResponse, eventType: cloudfront.FunctionEventType.VIEWER_RESPONSE },
+        ],
         compress: true,
       },
       additionalBehaviors: {

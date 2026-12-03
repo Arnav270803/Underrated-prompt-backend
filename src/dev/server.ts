@@ -2,7 +2,7 @@
  * The whole backend on this machine, no AWS account needed: `npm run dev`.
  *
  *   API            http://localhost:8787/api/*                 (the frontend's dev server proxies to it)
- *   public files   /data/*, /img/*, /og/*, /sitemap.xml        (what CloudFront serves in AWS)
+ *   public files   /data/*, /img/*, /og/*, /page/*, /sitemap.xml (what CloudFront serves in AWS)
  *   uploads        /dev-storage/*                              (stands in for S3's signed uploads)
  *   sign-in        POST /dev-auth/sign-in                      (stands in for Google sign-in)
  *   publisher      every 15 seconds, or POST /dev/publish      (every minute in AWS)
@@ -109,7 +109,7 @@ app.post('/dev/delete', async (c) => c.json(await runDeleteCommand(deps, await c
 
 // What CloudFront serves in AWS. No caching locally, so changes show at once.
 const files = serveStatic({ root: storage.publicDir, onFound: (_path, c) => c.header('Cache-Control', 'no-cache') })
-for (const path of ['/data/*', '/img/*', '/og/*', '/sitemap.xml']) app.get(path, files)
+for (const path of ['/data/*', '/img/*', '/og/*', '/page/*', '/sitemap.xml']) app.get(path, files)
 
 /* ---------------------------------------------------------------- start */
 

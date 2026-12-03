@@ -111,7 +111,7 @@ async function validateAll() {
       else expect(new TextDecoder().decode(head), key).toBe('RIFF')
       continue
     }
-    if (key.startsWith('og/')) {
+    if (key.startsWith('page/')) {
       expect(await text(key), key).toContain('og:title')
       continue
     }
@@ -573,7 +573,7 @@ describe('publisher', () => {
       expect(
         keys.filter((key) => key.includes(id)),
         id,
-      ).toEqual([]) // no data/p, og/ or img/ file
+      ).toEqual([]) // no data/p, page/ or img/ file
       expect(sitemapXml).not.toContain(id)
     }
     // Nothing of theirs is approved, so they have no public creator page either.

@@ -694,8 +694,9 @@ describe.each(KINDS)('on the site: a %s', (kind) => {
       ])
     }
     const preview = await readFile(join(t.root, 'public', FILE_PATHS.og(id)), 'utf8')
-    expect(preview).not.toContain('og:image')
-    expect(preview).toContain('name="twitter:card" content="summary"')
+    // The site's own share image, none of its own.
+    expect(preview).toContain('og:image" content="https://underrated.example/og-image.png"')
+    expect(preview).not.toContain('/img/')
   })
 
   it('taken down: its images go with it, from the CDN as well', async () => {
@@ -872,7 +873,8 @@ describe.each(KINDS)('the admin and a published %s', (kind) => {
     if (kind === 'prompt') expect(await cardImages(kind, id)).toEqual([])
     else expect(await cardImages(kind, id)).toBeUndefined()
     const preview = await readFile(join(t.root, 'public', FILE_PATHS.og(id)), 'utf8')
-    expect(preview).not.toContain('og:image')
+    expect(preview).toContain('og:image" content="https://underrated.example/og-image.png"')
+    expect(preview).not.toContain('/img/')
   })
 
   it('two editors at once: the second is told, and loses nothing of the first', async () => {

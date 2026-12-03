@@ -107,8 +107,12 @@ export const FILE_PATHS = {
   skills: 'data/skills/index.json',
   skill: (id: string) => `data/skills/${id}.json`,
   skillStats: 'data/stats/skills.json',
-  /** A prompt's link-preview page, or a skill's: IDs are never shared. */
-  og: (id: string) => `og/${id}.html`,
+  /**
+   * A prompt's page, or a skill's (IDs are never shared): what everyone opening /p/<slug>-<id> or /skills/<slug>-<id> gets,
+   * with its own title, description, canonical link, link-preview tags and text, then the app (src/publisher/pages.ts).
+   * (Until 2026-12-03 these were link-preview pages for bots only, at og/<id>.html; the weekly sweep deletes those.)
+   */
+  og: (id: string) => `page/${id}.html`,
   sitemap: 'sitemap.xml',
   /** An image of a prompt, or of a skill: IDs are never shared. */
   image: (itemId: string, imageId: string, size: 'full' | 'thumb', extension: 'webp' | 'jpg' = 'webp') =>

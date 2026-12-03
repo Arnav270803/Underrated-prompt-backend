@@ -371,22 +371,26 @@ describe('on the site', () => {
 
   it('the link preview credits its author, and doesn’t say the site wrote it', async () => {
     const og = await text(FILE_PATHS.og(promptId))
-    // Its body is the head of the page: the title, what it does, the byline.
+    // The head of the page: the title, what it does, the byline.
     expect(og).toContain(
       [
-        `<h1><a href="/p/improve-writing-${promptId}">Improve writing</a></h1>`,
-        '<p>Refines your text while keeping what it means.</p>',
-        '<p>Originally by @danielmiessler · danielmiessler/Fabric on GitHub · MIT licence</p>',
-        '<p>Posted by Underrated Prompts @underrated</p>',
+        '<h1>Improve writing</h1>',
+        '<p data-field="what-it-does">Refines your text while keeping what it means.</p>',
+        '<p data-field="by">Originally by @danielmiessler · danielmiessler/Fabric on GitHub · MIT licence</p>',
+        '<p data-field="by">Posted by Underrated Prompts @underrated</p>',
       ].join('\n'),
     )
-    expect(og).not.toMatch(/<p>By /)
-    expect(await text(FILE_PATHS.og(visitorsPrompt))).toContain('<p>By Creator visitor.one @visitor.one</p>')
+    expect(og).not.toMatch(/<p data-field="by">By /)
+    expect(await text(FILE_PATHS.og(visitorsPrompt))).toContain(
+      '<p data-field="by">By Creator visitor.one @visitor.one</p>',
+    )
     const skillOg = await text(FILE_PATHS.og(skillId))
     expect(skillOg).toContain('socratic-tutor (agent skill)')
     expect(skillOg).toContain(`https://underrated.example/skills/socratic-tutor-${skillId}`)
-    expect(skillOg).toContain('>socratic-tutor</a></h1>')
-    expect(skillOg).toContain('<p>Originally by @janestreet · janestreet/agent_skills on GitHub · MIT licence</p>')
+    expect(skillOg).toContain('<h1>socratic-tutor</h1>')
+    expect(skillOg).toContain(
+      '<p data-field="by">Originally by @janestreet · janestreet/agent_skills on GitHub · MIT licence</p>',
+    )
   })
 
   it('a skill has its card in the list and its page, exactly as it was imported', async () => {

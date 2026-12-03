@@ -180,8 +180,9 @@ The bucket policy also lets CloudFront list the bucket, so a missing file return
 
 A **CloudFront Function** on the default behavior routes each request:
 
-- `/assets/*`, `/data/*`, `/og/*` and anything with a file extension → served as-is.
-- Link-preview bots (X/Twitter, Facebook, Discord, Slack, WhatsApp, LinkedIn, Telegram) requesting `/p/<slug>-<id>` → `/og/<id>.html`, a tiny page holding that prompt's title and description meta tags.
+- `/assets/*`, `/data/*`, `/og/*`, `/page/*` and anything with a file extension → served as-is.
+- Everyone (people, search engines, link-preview bots) requesting `/p/<slug>-<id>` or `/skills/<slug>-<id>` → `/page/<id>.html`, that item's own page: title, description, canonical link, preview tags and its text in plain HTML, which then loads the app (see **Item pages** below). With `?app=1` → `/index.html`.
+- A second function, on the response: when there is no `/page/<id>.html` (pending, removed, a wrong ID), people are sent to the same address with `?app=1`, so the app handles it as before; bots get the 404, so search engines drop removed items.
 - Everything else → `/index.html`. The React app handles routing and shows its own 404 page.
 
 Two non-obvious choices:
@@ -497,7 +498,7 @@ Rules it follows:
 | `data/stats/site.json` | `{ visitors, live }`: unique visitors ever, and browsers on the site now |
 | `data/u/<handle>.json` | a creator's profile, totals, what they make, badges, cards, and the skills they posted |
 | `data/search/index.json` | every card, for search and Saved |
-| `og/<id>.html` | link-preview page of a prompt or a skill: title, description, its first result image, and the head of its page (title, what it does, byline) as its body (all user text escaped) |
+| `page/<id>.html` | a prompt's or a skill's page, served at its own address to everyone (see **Item pages**). Replaced `og/<id>.html` (bots only) on 2026-12-03; the weekly sweep deletes those. |
 | `sitemap.xml` | every prompt, skill and creator page |
 | `img/<itemId>/<imageId>.webp` and `-t.webp` | images of published prompts and skills, full and card size, cached for a year (a changed image has a new name) |
 | `img/avatars/<folder>/<name>.webp` | creators' photos, 256 × 256, cached an hour by the CDN (a day by browsers) |
@@ -724,7 +725,7 @@ Check the default managed rules before launch. Submit a test prompt containing S
 | Scripts inflate impressions or uses (a use is worth 50 points in Trending) | Only browsers that count as visitors, once per prompt per day, at most 2,000 items a day; new visitors are capped per IP (§4.6). |
 | A deploy deletes JS chunks that an open tab still needs (`ChunkLoadError`) | Old hashed assets are never deleted on deploy; the app reloads once on a chunk error. |
 | The snapshot format changes while old and new app versions are both live | A `v` field, additive changes only, and the backend deploys before the frontend. |
-| Shared links show a generic card on X, WhatsApp or Discord because the SPA has no per-page meta tags | An `og/<id>.html` page per prompt, served only to link-preview bots. Search engines get the normal app plus `sitemap.xml`, so it's not cloaking. |
+| Shared links show a generic card, and search engines see the same empty app shell on every page | A `page/<id>.html` per prompt and skill, served to everyone at the item's address: its own title, description, canonical link, preview tags and text, then the app. The same HTML for people and bots, so it's not cloaking. |
 | SPA fallback through custom error pages would break API errors | Routing happens in a CloudFront Function instead. |
 | A mega-viral prompt gets a burst of likes on one row | Each like holds that row's lock for about a millisecond, so hundreds per second are fine on a micro. If it's ever needed: drop the counter column and let the publisher count likes instead. |
 | Full-text search without a search server | MiniSearch in the browser over `data/search/index.json`, loaded only when someone searches. When the index passes ~1 MB compressed (roughly 15k prompts), switch to PostgreSQL's built-in full-text search behind a cached, rate-limited endpoint. |
@@ -884,3 +885,16 @@ Checked 2026-11-11. Prices and free tiers change, so recheck before relying on t
 - [CloudFront managed origin request policies](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-origin-request-policies.html): `AllViewerExceptHostHeader`
 - [CloudShell in a VPC, connecting to RDS](https://aws.amazon.com/blogs/database/connect-to-amazon-rds-for-db2-using-aws-cloudshell)
 - [Vercel Hobby plan](https://vercel.com/docs/plans/hobby)
+
+## Item pages
+
+`src/publisher/pages.ts` writes one per live prompt and skill to `page/<id>.html` (`FILE_PATHS.og`), whenever it is published or changed, and in the weekly rebuild. Cache: `public, max-age=300, s-maxage=600`. The router serves it at `/p/<slug>-<id>` and `/skills/<slug>-<id>` (any slug, with or without a trailing slash) to every user agent. Pending, rejected and removed items have none.
+
+- `<title>`: `<title> · Underrated Prompts`; a skill: `<name> (agent skill) · Underrated Prompts`.
+- `meta description`, `og:description`, `twitter:description`: what it does, on one line, at most 160 characters (cut at a word, with "…").
+- `link rel=canonical` and `og:url`: `PUBLIC_BASE_URL` + `/p/<slug>-<id>` or `/skills/<slug>-<id>` (today `https://www.uprompt.in/…`, no trailing slash).
+- `og:type` `article`; `og:site_name`; `og:title` and `twitter:title`: the title without the site name (a skill: `<name> (agent skill)`).
+- `og:image` and `twitter:image`: absolute; its first result image, else its first image, else the site's `/og-image.png` (1200×630); with `og:image:width`, `:height`, `:alt`. `twitter:card` is always `summary_large_image`.
+- Body: `<div id="root"><main id="prerender" data-kind="prompt|skill" data-id="<id>">` with `<h1>` (title or name), `p[data-field=what-it-does]` (in full), `p[data-field=by]` (one or two credit lines), `img[data-field=image]` if it has one, then a prompt's `pre[data-field=text]` (the prompt), `p[data-field=variables]`, `p[data-field=tools]`, `pre[data-field=tips|settings|sample-output]`; a skill's `ol[data-field=install]`, `p[data-field=requirements]`, `pre[data-field=text]` (its SKILL.md), `ul[data-field=caveats]`. All user text escaped.
+- Last, one inline script (`APP_LOADER`): it fetches `/index.html` and adds its content policy, stylesheet, preloads and module script to the page, so the app replaces `#root` as on any other page while the page keeps its own title and tags. The app's files are looked up when the page is opened, so a frontend deploy never needs these pages rebuilt.
+- The home page and every other route are `index.html` as before (its generic title and tags; no canonical).

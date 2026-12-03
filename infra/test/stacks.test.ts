@@ -8,7 +8,7 @@ import * as lambda from 'aws-cdk-lib/aws-lambda'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { AppStack } from '../app-stack'
 import { DataStack } from '../data-stack'
-import { ROUTER_SOURCE } from '../router'
+import { ROUTER_RESPONSE_SOURCE, ROUTER_SOURCE } from '../router'
 import { readSettings } from '../settings'
 
 const code = () => lambda.Code.fromInline('export const handler = async () => ({})')
@@ -356,13 +356,15 @@ describe('AWS setup', () => {
 
 describe('CloudFront routing function', () => {
   const handler = new Function(`${ROUTER_SOURCE}; return handler`)() as (event: unknown) => { uri: string }
-  const route = (uri: string, agent = 'Mozilla/5.0 Chrome/142') =>
-    handler({ request: { uri, headers: { 'user-agent': { value: agent } } } }).uri
+  const route = (uri: string, agent = 'Mozilla/5.0 Chrome/142', querystring: Record<string, { value: string }> = {}) =>
+    handler({ request: { uri, querystring, headers: { 'user-agent': { value: agent } } } }).uri
 
   it('serves files as they are', () => {
     expect(route('/data/feed/trending/all/1.json')).toBe('/data/feed/trending/all/1.json')
     expect(route('/img/AbCdEfGh12/XyZ0123456.webp')).toBe('/img/AbCdEfGh12/XyZ0123456.webp')
     expect(route('/assets/index-3f9a.js')).toBe('/assets/index-3f9a.js')
+    expect(route('/og/k7Qp2xRm4T.html')).toBe('/og/k7Qp2xRm4T.html')
+    expect(route('/page/k7Qp2xRm4T.html')).toBe('/page/k7Qp2xRm4T.html')
     expect(route('/sitemap.xml')).toBe('/sitemap.xml')
     expect(route('/robots.txt')).toBe('/robots.txt')
     // HTML / XML verification files dropped into public/ must not become index.html.
@@ -378,17 +380,17 @@ describe('CloudFront routing function', () => {
       '/u/ana.draws.json',
       '/share',
       '/share/k7Qp2xRm4T',
-      '/p/cinematic-travel-portrait-k7Qp2xRm4T',
       '/skills',
       '/skills/',
-      '/skills/socratic-tutor-k7Qp2xRm4T',
     ]) {
-      expect(route(uri)).toBe('/index.html')
+      expect(route(uri), uri).toBe('/index.html')
     }
   })
 
-  it('gives link-preview bots the preview page', () => {
+  it("gives everyone a prompt's or a skill's own page: people, search engines and link-preview bots", () => {
     for (const agent of [
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/142.0 Safari/537.36',
+      'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
       'Twitterbot/1.0',
       'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
       'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)',
@@ -397,12 +399,51 @@ describe('CloudFront routing function', () => {
       'LinkedInBot/1.0',
       'TelegramBot (like TwitterBot)',
     ]) {
-      expect(route('/p/cinematic-travel-portrait-k7Qp2xRm4T', agent), agent).toBe('/og/k7Qp2xRm4T.html')
-      expect(route('/skills/socratic-tutor-Zz00000001', agent), agent).toBe('/og/Zz00000001.html')
+      expect(route('/p/cinematic-travel-portrait-k7Qp2xRm4T', agent), agent).toBe('/page/k7Qp2xRm4T.html')
+      expect(route('/skills/socratic-tutor-Zz00000001', agent), agent).toBe('/page/Zz00000001.html')
+      expect(route('/p/k7Qp2xRm4T/', agent), agent).toBe('/page/k7Qp2xRm4T.html')
     }
-    // Only a prompt's or a skill's page has a preview of its own.
+    // Only a prompt's or a skill's page has one of its own.
     for (const uri of ['/trending', '/skills', '/skills/', '/skills/socratic-tutor', '/u/k7Qp2xRm4T']) {
       expect(route(uri, 'Twitterbot/1.0'), uri).toBe('/index.html')
     }
+  })
+
+  it('gives the app itself with ?app=1', () => {
+    expect(route('/p/cinematic-travel-portrait-k7Qp2xRm4T', undefined, { app: { value: '1' } })).toBe('/index.html')
+    expect(route('/skills/socratic-tutor-Zz00000001', undefined, { app: { value: '1' } })).toBe('/index.html')
+  })
+})
+
+describe('CloudFront response function', () => {
+  type Response = { statusCode: number; headers?: Record<string, { value: string }> }
+  const request = new Function(`${ROUTER_SOURCE}; return handler`)() as (event: unknown) => {
+    uri: string
+    headers: Record<string, { value: string }>
+  }
+  const respond = new Function(`${ROUTER_RESPONSE_SOURCE}; return handler`)() as (event: unknown) => Response
+  const visit = (uri: string, statusCode: number, agent = 'Mozilla/5.0 Chrome/142') => {
+    const routed = request({ request: { uri, querystring: {}, headers: { 'user-agent': { value: agent } } } })
+    return respond({ request: routed, response: { statusCode, headers: {} } })
+  }
+
+  it('sends people to the app when an item has no page, and on to the same address', () => {
+    const missing = visit('/p/cinematic-travel-portrait-k7Qp2xRm4T', 404)
+    expect(missing.statusCode).toBe(302)
+    expect(missing.headers?.location?.value).toBe('/p/cinematic-travel-portrait-k7Qp2xRm4T?app=1')
+    expect(visit('/skills/socratic-tutor-Zz00000001', 403).headers?.location?.value).toBe(
+      '/skills/socratic-tutor-Zz00000001?app=1',
+    )
+  })
+
+  it('leaves everything else alone', () => {
+    expect(visit('/p/cinematic-travel-portrait-k7Qp2xRm4T', 200).statusCode).toBe(200)
+    expect(visit('/data/p/k7Qp2xRm4T.json', 404).statusCode).toBe(404)
+    expect(visit('/img/AbCdEfGh12/XyZ0123456.webp', 404).statusCode).toBe(404)
+    // Search engines should see that a removed item is gone.
+    expect(
+      visit('/p/cinematic-travel-portrait-k7Qp2xRm4T', 404, 'Mozilla/5.0 (compatible; Googlebot/2.1)').statusCode,
+    ).toBe(404)
+    expect(visit('/skills/socratic-tutor-Zz00000001', 404, 'Twitterbot/1.0').statusCode).toBe(404)
   })
 })
