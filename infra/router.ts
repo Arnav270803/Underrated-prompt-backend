@@ -5,6 +5,8 @@
  *   - a prompt's or a skill's page (/p/<slug>-<id>, /skills/<slug>-<id>) gets /page/<id>.html, for everyone (people, search
  *     engines, link-preview bots): that item's own title, description, canonical link, preview tags and text, which then
  *     loads the app (src/publisher/pages.ts);
+ *   - the original address is stored on the request as ?item= (not a header: in viewer-response, request.uri is already
+ *     /page/<id>.html, and a header set here is not reliably visible there);
  *   - with `?app=1` it gets /index.html instead: where people are sent when there is no such page (below);
  *   - other app pages (/p/…, /u/…, /skills/…: handles can contain dots, so these never count as files) get /index.html;
  *   - files (/data, /img, /og, /page, /assets, or a known file extension) are served as they are;
@@ -12,7 +14,8 @@
  *
  * Viewer response (ROUTER_RESPONSE_SOURCE): when an item has no page (not approved yet, removed, a wrong ID), people are
  * sent on to the same address with `?app=1`, so the app says so (or, for its owner or the admin, shows it) as before.
- * Bots get the 404 as it is, so search engines drop removed items.
+ * The original address is taken from the request's `item` query (set above). Bots get the 404 as it is, so search engines
+ * drop removed items.
  *
  * Written for the CloudFront Functions runtime (cloudfront-js-2.0): plain functions and regular expressions.
  */
@@ -29,7 +32,7 @@ function handler(event) {
     var match = ITEM.exec(uri);
     var app = request.querystring && request.querystring.app;
     if (match && !app) {
-      request.headers['x-item-page'] = { value: uri };
+      request.querystring.item = { value: uri };
       request.uri = '/page/' + match[1] + '.html';
       return request;
     }
@@ -48,21 +51,19 @@ var BOTS = /bot|crawl|spider|slurp|facebookexternalhit|embedly|iframely|whatsapp
 
 function handler(event) {
   var response = event.response;
-  var status = response.statusCode;
+  var status = Number(response.statusCode);
   if (status !== 403 && status !== 404) return response;
   var request = event.request;
-  var page = request.headers['x-item-page'];
-  var uri = page ? page.value : request.uri;
-  if (!ITEM.test(uri)) return response;
-  var agent = request.headers['user-agent'];
+  var qs = request.querystring && request.querystring.item;
+  var uri = qs && qs.value;
+  if (!uri || !ITEM.test(uri)) return response;
+  var agent = request.headers && request.headers['user-agent'];
   if (!agent || BOTS.test(agent.value)) return response;
-  return {
-    statusCode: 302,
-    statusDescription: 'Found',
-    headers: {
-      location: { value: uri + '?app=1' },
-      'cache-control': { value: 'no-store' },
-    },
-  };
+  delete response.body;
+  response.statusCode = 302;
+  response.statusDescription = 'Found';
+  response.headers['location'] = { value: uri + '?app=1' };
+  response.headers['cache-control'] = { value: 'no-store' };
+  return response;
 }
 `

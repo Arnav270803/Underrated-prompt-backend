@@ -355,21 +355,26 @@ describe('AWS setup', () => {
 })
 
 describe('CloudFront routing function', () => {
-  const handler = new Function(`${ROUTER_SOURCE}; return handler`)() as (event: unknown) => { uri: string }
+  type Req = { uri: string; querystring: Record<string, { value: string }>; headers: Record<string, { value: string }> }
+  const handler = new Function(`${ROUTER_SOURCE}; return handler`)() as (event: unknown) => Req
   const route = (uri: string, agent = 'Mozilla/5.0 Chrome/142', querystring: Record<string, { value: string }> = {}) =>
-    handler({ request: { uri, querystring, headers: { 'user-agent': { value: agent } } } }).uri
+    handler({ request: { uri, querystring, headers: { 'user-agent': { value: agent } } } })
 
   it('serves files as they are', () => {
-    expect(route('/data/feed/trending/all/1.json')).toBe('/data/feed/trending/all/1.json')
-    expect(route('/img/AbCdEfGh12/XyZ0123456.webp')).toBe('/img/AbCdEfGh12/XyZ0123456.webp')
-    expect(route('/assets/index-3f9a.js')).toBe('/assets/index-3f9a.js')
-    expect(route('/og/k7Qp2xRm4T.html')).toBe('/og/k7Qp2xRm4T.html')
-    expect(route('/page/k7Qp2xRm4T.html')).toBe('/page/k7Qp2xRm4T.html')
-    expect(route('/sitemap.xml')).toBe('/sitemap.xml')
-    expect(route('/robots.txt')).toBe('/robots.txt')
-    // HTML / XML verification files dropped into public/ must not become index.html.
-    expect(route('/google1234567890abcdefghijkl.html')).toBe('/google1234567890abcdefghijkl.html')
-    expect(route('/BingSiteAuth.xml')).toBe('/BingSiteAuth.xml')
+    for (const uri of [
+      '/data/feed/trending/all/1.json',
+      '/img/AbCdEfGh12/XyZ0123456.webp',
+      '/assets/index-3f9a.js',
+      '/og/k7Qp2xRm4T.html',
+      '/page/k7Qp2xRm4T.html',
+      '/sitemap.xml',
+      '/robots.txt',
+      // HTML / XML verification files dropped into public/ must not become index.html.
+      '/google1234567890abcdefghijkl.html',
+      '/BingSiteAuth.xml',
+    ]) {
+      expect(route(uri).uri, uri).toBe(uri)
+    }
   })
 
   it('sends app pages to index.html', () => {
@@ -383,7 +388,7 @@ describe('CloudFront routing function', () => {
       '/skills',
       '/skills/',
     ]) {
-      expect(route(uri), uri).toBe('/index.html')
+      expect(route(uri).uri, uri).toBe('/index.html')
     }
   })
 
@@ -399,19 +404,21 @@ describe('CloudFront routing function', () => {
       'LinkedInBot/1.0',
       'TelegramBot (like TwitterBot)',
     ]) {
-      expect(route('/p/cinematic-travel-portrait-k7Qp2xRm4T', agent), agent).toBe('/page/k7Qp2xRm4T.html')
-      expect(route('/skills/socratic-tutor-Zz00000001', agent), agent).toBe('/page/Zz00000001.html')
-      expect(route('/p/k7Qp2xRm4T/', agent), agent).toBe('/page/k7Qp2xRm4T.html')
+      const prompt = route('/p/cinematic-travel-portrait-k7Qp2xRm4T', agent)
+      expect(prompt.uri, agent).toBe('/page/k7Qp2xRm4T.html')
+      expect(prompt.querystring.item.value, agent).toBe('/p/cinematic-travel-portrait-k7Qp2xRm4T')
+      expect(route('/skills/socratic-tutor-Zz00000001', agent).uri, agent).toBe('/page/Zz00000001.html')
+      expect(route('/p/k7Qp2xRm4T/', agent).uri, agent).toBe('/page/k7Qp2xRm4T.html')
     }
     // Only a prompt's or a skill's page has one of its own.
     for (const uri of ['/trending', '/skills', '/skills/', '/skills/socratic-tutor', '/u/k7Qp2xRm4T']) {
-      expect(route(uri, 'Twitterbot/1.0'), uri).toBe('/index.html')
+      expect(route(uri, 'Twitterbot/1.0').uri, uri).toBe('/index.html')
     }
   })
 
   it('gives the app itself with ?app=1', () => {
-    expect(route('/p/cinematic-travel-portrait-k7Qp2xRm4T', undefined, { app: { value: '1' } })).toBe('/index.html')
-    expect(route('/skills/socratic-tutor-Zz00000001', undefined, { app: { value: '1' } })).toBe('/index.html')
+    expect(route('/p/cinematic-travel-portrait-k7Qp2xRm4T', undefined, { app: { value: '1' } }).uri).toBe('/index.html')
+    expect(route('/skills/socratic-tutor-Zz00000001', undefined, { app: { value: '1' } }).uri).toBe('/index.html')
   })
 })
 
@@ -419,6 +426,7 @@ describe('CloudFront response function', () => {
   type Response = { statusCode: number; headers?: Record<string, { value: string }> }
   const request = new Function(`${ROUTER_SOURCE}; return handler`)() as (event: unknown) => {
     uri: string
+    querystring: Record<string, { value: string }>
     headers: Record<string, { value: string }>
   }
   const respond = new Function(`${ROUTER_RESPONSE_SOURCE}; return handler`)() as (event: unknown) => Response
@@ -436,14 +444,65 @@ describe('CloudFront response function', () => {
     )
   })
 
+  it('finds the original address in the query, even when the request URI is already the page file (as in CloudFront)', () => {
+    // This is what viewer-response actually receives after the viewer-request rewrite: /page/<id>.html,
+    // plus ?item= with the address the person asked for. A header set in viewer-request is not relied on.
+    const chrome = { 'user-agent': { value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/142.0 Safari/537.36' } }
+    const live = respond({
+      request: {
+        uri: '/page/AAAAAAAAAA.html',
+        querystring: { item: { value: '/p/x-AAAAAAAAAA' } },
+        headers: chrome,
+      },
+      response: { statusCode: 404, headers: {}, body: { data: '<Error/>', encoding: 'text' } },
+    })
+    expect(live.statusCode).toBe(302)
+    expect(live.headers?.location?.value).toBe('/p/x-AAAAAAAAAA?app=1')
+    expect(live.headers?.['cache-control']?.value).toBe('no-store')
+    const skill = respond({
+      request: {
+        uri: '/page/Zz00000001.html',
+        querystring: { item: { value: '/skills/socratic-tutor-Zz00000001' } },
+        headers: chrome,
+      },
+      response: { statusCode: '404', headers: {} },
+    })
+    expect(skill.statusCode).toBe(302)
+    expect(skill.headers?.location?.value).toBe('/skills/socratic-tutor-Zz00000001?app=1')
+  })
+
   it('leaves everything else alone', () => {
     expect(visit('/p/cinematic-travel-portrait-k7Qp2xRm4T', 200).statusCode).toBe(200)
     expect(visit('/data/p/k7Qp2xRm4T.json', 404).statusCode).toBe(404)
     expect(visit('/img/AbCdEfGh12/XyZ0123456.webp', 404).statusCode).toBe(404)
+    // A missing page file with no original address (a direct request to /page/<id>.html) stays a 404.
+    expect(
+      respond({
+        request: {
+          uri: '/page/AAAAAAAAAA.html',
+          querystring: {},
+          headers: { 'user-agent': { value: 'Mozilla/5.0 Chrome/142' } },
+        },
+        response: { statusCode: 404, headers: {} },
+      }).statusCode,
+    ).toBe(404)
     // Search engines should see that a removed item is gone.
     expect(
       visit('/p/cinematic-travel-portrait-k7Qp2xRm4T', 404, 'Mozilla/5.0 (compatible; Googlebot/2.1)').statusCode,
     ).toBe(404)
     expect(visit('/skills/socratic-tutor-Zz00000001', 404, 'Twitterbot/1.0').statusCode).toBe(404)
+    // ?app=1 already has the app: no loop.
+    expect(
+      respond({
+        request: request({
+          request: {
+            uri: '/p/x-AAAAAAAAAA',
+            querystring: { app: { value: '1' } },
+            headers: { 'user-agent': { value: 'Mozilla/5.0 Chrome/142' } },
+          },
+        }),
+        response: { statusCode: 404, headers: {} },
+      }).statusCode,
+    ).toBe(404)
   })
 })

@@ -181,7 +181,8 @@ The bucket policy also lets CloudFront list the bucket, so a missing file return
 A **CloudFront Function** on the default behavior routes each request:
 
 - `/assets/*`, `/data/*`, `/og/*`, `/page/*` and anything with a file extension → served as-is.
-- Everyone (people, search engines, link-preview bots) requesting `/p/<slug>-<id>` or `/skills/<slug>-<id>` → `/page/<id>.html`, that item's own page: title, description, canonical link, preview tags and its text in plain HTML, which then loads the app (see **Item pages** below). With `?app=1` → `/index.html`.
+- Everyone (people, search engines, link-preview bots) requesting `/p/<slug>-<id>` or `/skills/<slug>-<id>` → `/page/<id>.html`, that item's own page: title, description, canonical link, preview tags and its text in plain HTML, which then loads the app (see **Item pages** below). The original address is kept as a query string (`item`), because in the response the request URI has already become `/page/<id>.html`.
+With `?app=1` → `/index.html`.
 - A second function, on the response: when there is no `/page/<id>.html` (pending, removed, a wrong ID), people are sent to the same address with `?app=1`, so the app handles it as before; bots get the 404, so search engines drop removed items.
 - Everything else → `/index.html`. The React app handles routing and shows its own 404 page.
 
